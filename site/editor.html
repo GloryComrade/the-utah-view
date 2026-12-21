@@ -358,6 +358,7 @@ body.has-dirty .main{padding-bottom:80px}
 <div class="dirtybar" id="dirtybar" role="region" aria-label="Unsaved changes"><span class="dot"></span><span><b>Unsaved changes</b> <small id="dirtyNote"></small></span><span class="sp"></span><button class="bt bs bsm" onclick="discardChanges()">Discard</button><button class="bt bp bsm" id="dirtySave" onclick="dirtySave()">Save</button></div>
 
 <script src="/site-defaults.js"></script>
+<script src="/safe-html.js"></script>
 <script>
 var API='https://api.theutahview.com',GC='562818410025-d6n1627aucueem1npk03mg5n7gs8i5t7.apps.googleusercontent.com';
 if(!localStorage.getItem('utv_acl'))localStorage.setItem('utv_acl',JSON.stringify({'theutahview@gmail.com':'admin'}));
@@ -377,20 +378,52 @@ function esc(x){return String(x==null?'':x).replace(/&/g,'&amp;').replace(/"/g,'
 function sel(v,o){return v===o?' selected':''}
 function token(){return localStorage.getItem('utv_token')||''}
 function hd(){return{'Authorization':'Bearer '+token(),'Content-Type':'application/json'}}
-function tokenExpMs(){try{return (JSON.parse(atob(token().split('.')[1])).exp||0)*1000}catch(e){return 0}}
+function tokenExpMs(){try{return (utvJwt(token()).exp||0)*1000}catch(e){return 0}}
 function tokenFresh(){return !!token()&&tokenExpMs()>Date.now()+20000}
-var _pendingRefresh=null;
-// Google ID tokens expire after ~1h; silently re-issue one before an admin call
-// whose token has gone stale, so saves/grants don't fail with a 403.
-function refreshToken(){return new Promise(function(resolve){
-  if(tokenFresh()){resolve(true);return;}
-  if(typeof google==='undefined'||!google.accounts){resolve(false);return;}
-  _pendingRefresh=resolve;toast('Refreshing session…');
-  try{google.accounts.id.prompt();}catch(e){_pendingRefresh=null;resolve(false);return;}
-  setTimeout(function(){if(_pendingRefresh){_pendingRefresh=null;resolve(false);}},6000);
-})}
+// Google ID tokens last about an hour. session() gets a fresh one: silently if
+// Google allows it, otherwise with a sign-in dialog over the work in progress.
+// Requests that need it at the same moment share one refresh.
+var _refresh=null,_gotToken=null;
+function sameUser(cred){var me=(user()||{}).email;try{return !me||String(utvJwt(cred).email||'').toLowerCase()===me.toLowerCase()}catch(e){return false}}
+function refreshToken(){
+  if(tokenFresh())return Promise.resolve(true);
+  if(_refresh)return _refresh;
+  _refresh=new Promise(function(resolve){
+    if(typeof google==='undefined'||!google.accounts){resolve(false);return;}
+    toast('Refreshing session…');
+    var t=setTimeout(function(){_gotToken=null;resolve(false)},6000);
+    _gotToken=function(cred){if(!sameUser(cred))return;clearTimeout(t);_gotToken=null;localStorage.setItem('utv_token',cred);resolve(true)};
+    try{google.accounts.id.prompt();}catch(e){clearTimeout(t);_gotToken=null;resolve(false);}
+  }).then(function(ok){_refresh=null;return ok});
+  return _refresh;
+}
+var _askSign=null;
+function session(){return refreshToken().then(function(ok){return ok||askSignIn()})}
+function askSignIn(){if(_askSign)return _askSign;
+  hideToast();
+  _askSign=new Promise(function(resolve){
+    var me=(user()||{}).email||'';
+    modal('Your session ended','Google signs you out after about an hour. Sign in again'+(me?' as <b>'+esc(me)+'</b>':'')+' to finish. Your work is still here.<div id="reSign" style="min-height:44px;margin-top:14px"></div><p id="reErr" role="alert" style="color:var(--red);font-size:13px;margin-top:8px"></p>',[{label:'Not now'}],function(){_gotToken=null;_askSign=null;resolve(tokenFresh())});
+    if(typeof google==='undefined'||!google.accounts){$('reErr').textContent='Google sign-in hasn’t loaded. Check the connection, then try saving again.';return;}
+    _gotToken=function(cred){if(!sameUser(cred)){if($('reErr'))$('reErr').textContent='That’s a different Google account. Choose '+me+'.';return;}
+      localStorage.setItem('utv_token',cred);closeModal()};
+    google.accounts.id.renderButton($('reSign'),{theme:'outline',size:'large',type:'standard',text:'signin_with',shape:'pill',width:260});
+  });
+  return _askSign}
 function rawApi(m,p,b){return fetch(API+p,{method:m,headers:hd(),body:b?JSON.stringify(b):undefined}).then(function(r){apiOk=true;return r;})}
-function api(m,p,b){if(tokenFresh())return rawApi(m,p,b);return refreshToken().then(function(){return rawApi(m,p,b)})}
+// Loading a list only tries the silent refresh; anything that changes the site
+// asks for a sign-in, and answers 401 if that's turned down.
+function api(m,p,b){if(tokenFresh())return rawApi(m,p,b);
+  if(m==='GET')return refreshToken().then(function(){return rawApi(m,p,b)});
+  return session().then(function(ok){return ok?rawApi(m,p,b):new Response('{"error":"Signed out"}',{status:401})})}
+// Why a change was refused, in words.
+function whyNot(st,forbidden){return st===401?'⚠️ You’re signed out, so nothing was saved. Try again to sign in.':st===403?'⚠️ '+(forbidden||'Your account isn’t allowed to do that.'):'⚠️ The server had a problem, so nothing was saved. Try again in a moment.'}
+function uploadFile(f){return session().then(function(ok){if(!ok)return {error:'you’re signed out'};var fd=new FormData();fd.append('file',f);
+  return fetch(API+'/api/upload',{method:'POST',headers:{'Authorization':'Bearer '+token()},body:fd}).then(function(r){return r.json()})})}
+var IMG_TYPES='image/jpeg,image/png,image/gif,image/webp';
+// While a save is on its way the screen can't be changed or saved twice.
+var saving=false,_savFocus=null;
+function busy(on){saving=on;if(on)_savFocus=document.activeElement;[$('view'),$('dirtybar')].forEach(function(el){if(el)el.inert=on});if(!on&&_savFocus&&document.contains(_savFocus)&&!$('modalBg'))_savFocus.focus()}
 // Errors (⚠️) stay on screen until closed or replaced and are announced
 // right away; everything else fades after a few seconds. opt.undo adds an
 // Undo button, and opt.ms sets how long the toast stays.
@@ -401,7 +434,7 @@ function toast(m,opt){opt=opt||{};var t=$('toast'),err=/^⚠️/.test(String(m))
 function hideToast(){var t=$('toast');clearTimeout(t._t);t.classList.remove('show');t._undo=null}
 function toastUndo(){var t=$('toast'),u=t._undo;hideToast();if(u)u()}
 /* ---------- in-page dialog (the browser's confirm() can't explain enough) ---------- */
-function modal(title,body,buttons){closeModal();var bg=document.createElement('div');bg.className='modal-bg';bg.id='modalBg';
+function modal(title,body,buttons,onclose){closeModal();var back=document.activeElement,bg=document.createElement('div');bg.className='modal-bg';bg.id='modalBg';bg._done=function(){if(back&&document.contains(back)&&back.focus)back.focus();if(onclose)onclose()};
   bg.innerHTML='<div class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle"><h2 id="mTitle">'+title+'</h2><div class="mb">'+body+'</div><div class="mf">'+
     buttons.map(function(b,i){return '<button class="bt '+(b.cls||'bs')+'" id="mBtn'+i+'"'+(b.disabled?' disabled style="opacity:.45;cursor:not-allowed"':'')+'>'+b.label+'</button>'}).join('')+'</div></div>';
   document.body.appendChild(bg);
@@ -409,19 +442,23 @@ function modal(title,body,buttons){closeModal();var bg=document.createElement('d
   buttons.forEach(function(b,i){$('mBtn'+i).onclick=function(){if(b.disabled)return;var v={};bg.querySelectorAll('input,textarea,select').forEach(function(f){if(f.id)v[f.id]=f.type==='checkbox'?f.checked:f.value});if(b.check&&!b.check(v))return;closeModal();if(b.run)b.run(v)}});
   bg.addEventListener('click',function(e){if(e.target===bg)closeModal()});
   var first=bg.querySelector('.mb input:not([type=hidden]),.mb textarea');if(first)first.focus();else{var f=buttons.length-1;while(f>0&&buttons[f].disabled)f--;$('mBtn'+f).focus();}
+  // Tab stays inside the dialog.
+  bg.addEventListener('keydown',function(e){if(e.key!=='Tab')return;var f=[].filter.call(bg.querySelectorAll('button,input:not([type=hidden]),textarea,select,a[href],iframe,[tabindex="0"]'),function(x){return !x.disabled&&x.offsetParent!==null});if(!f.length)return;var a=f[0],z=f[f.length-1];if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}});
   bg.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();var f=buttons.length-1;while(f>0&&buttons[f].disabled)f--;$('mBtn'+f).click()}});
 }
-function closeModal(){var m=$('modalBg');if(m)m.remove()}
+function closeModal(){var m=$('modalBg');if(m){m.remove();m._done()}}
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('modalBg'))closeModal()});
 function fmtDate(d){if(!d)return'';try{return new Date(d+'T00:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}catch(e){return d}}
-function today(){return new Date().toISOString().split('T')[0]}
+// Today where the editor is (toISOString would give tomorrow in the evening).
+function today(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
 function isAdmin(){var u=user();return u&&u.role==='admin'}
 
 /* ---------- auth (Google only, no key in source) ---------- */
 function onCred(r){
+  if(_gotToken){_gotToken(r.credential);return;}
+  if($('shell').classList.contains('on')&&!sameUser(r.credential))return;
   localStorage.setItem('utv_token',r.credential);
-  if(_pendingRefresh){var done=_pendingRefresh;_pendingRefresh=null;done(true);return;}
-  var p=JSON.parse(atob(r.credential.split('.')[1]));tryAuth(p.email.toLowerCase(),p.name||p.email,p.picture||'');
+  var p=utvJwt(r.credential);tryAuth(p.email.toLowerCase(),p.name||p.email,p.picture||'');
 }
 function initGoogle(){
   if(typeof google==='undefined'||!google.accounts)return;
@@ -432,19 +469,23 @@ function initGoogle(){
 window.onGoogleLibraryLoad=initGoogle;
 document.addEventListener('DOMContentLoaded',function(){if(typeof google!=='undefined'&&google.accounts)initGoogle();});
 function gSignIn(){
-  if(typeof google==='undefined'||!google.accounts){$('gErr').textContent='Google Sign-In is still loading — try again in a moment.';$('gErr').classList.add('show');return;}
+  if(typeof google==='undefined'||!google.accounts){gateSay('Google Sign-In is still loading. Try again in a moment.');return;}
   try{google.accounts.id.initialize({client_id:GC,callback:onCred});google.accounts.id.prompt();}
-  catch(e){$('gErr').classList.add('show');}
+  catch(e){gateSay('Google Sign-In didn’t open. Reload the page and try again.');}
 }
 function tryAuth(email,name,pic){
   var u={email:email,name:name,initial:(name||email).charAt(0).toUpperCase(),picture:pic||''};s('utv_user',u);
-  fetch(API+'/api/me',{headers:{'Authorization':'Bearer '+token()}}).then(function(r){return r.json()}).then(function(d){
-    if(d.role==='admin'||d.role==='editor'){u.role=d.role;s('utv_user',u);var a=acl();a[email]=d.role;s('utv_acl',a);$('gErr').classList.remove('show');enter();}
-    else deny();
-  }).catch(deny);
+  whoAmI().then(function(d){
+   if(d.role==='admin'||d.role==='editor'){u.role=d.role;s('utv_user',u);var a=acl();a[email]=d.role;s('utv_acl',a);$('gErr').classList.remove('show');enter();}
+   else deny();
+ }).catch(gateFail);
 }
-function deny(){localStorage.removeItem('utv_token');var u=user();if(u&&u.email){delete u.role;s('utv_user',u)}$('gErr').classList.add('show')}
-function check(){if(!token())return;fetch(API+'/api/me',{headers:{'Authorization':'Bearer '+token()}}).then(function(r){return r.json()}).then(function(d){if(d.role==='admin'||d.role==='editor'){var u=user()||{};u.role=d.role;if(!u.email&&d.email)u.email=d.email;if(!u.initial)u.initial=(u.email||'?').charAt(0).toUpperCase();s('utv_user',u);enter();}else deny();}).catch(function(){})}
+function gateSay(html){$('gErr').innerHTML=html;$('gErr').classList.add('show')}
+function whoAmI(){return fetch(API+'/api/me',{headers:{'Authorization':'Bearer '+token()}}).then(function(r){if(r.ok)return r.json();if(r.status===403)return {};throw r.status})}
+function deny(){localStorage.removeItem('utv_token');var u=user();if(u&&u.email){delete u.role;s('utv_user',u)}gateSay('This Google account isn’t authorized. Contact <strong>theutahview@gmail.com</strong>.')}
+// Not being able to check is different from not being allowed in.
+function gateFail(e){if(e===401){localStorage.removeItem('utv_token');gateSay('Your session ended. Sign in again to carry on.')}else gateSay('Couldn’t reach the website’s server. Check your connection, then reload this page.')}
+function check(){if(!token())return;if(!tokenFresh()){gateFail(401);return;}whoAmI().then(function(d){if(d.role==='admin'||d.role==='editor'){var u=user()||{};u.role=d.role;if(!u.email&&d.email)u.email=d.email;if(!u.initial)u.initial=(u.email||'?').charAt(0).toUpperCase();s('utv_user',u);enter();}else deny();}).catch(gateFail)}
 function out(){localStorage.removeItem('utv_user');localStorage.removeItem('utv_token');location.reload()}
 function enter(){
   var u=user();
@@ -496,7 +537,7 @@ document.addEventListener('change',function(e){if($('view')&&$('view').contains(
 // Text pasted from Google Docs, Word or a web page keeps paragraphs, bold,
 // italics, links, subheads, lists and quotes; fonts, colors and sizes go.
 var PASTE_KEEP={P:'p',BR:'br',STRONG:'strong',B:'strong',EM:'em',I:'em',A:'a',H1:'h3',H2:'h3',H3:'h3',H4:'h3',H5:'h3',H6:'h3',UL:'ul',OL:'ol',LI:'li',BLOCKQUOTE:'blockquote',DIV:'p'};
-function cleanHtml(html){var src=document.createElement('div');src.innerHTML=html;var out=document.createElement('div');
+function cleanHtml(html){var src=utvParse(html);var out=document.createElement('div');
   function walk(from,to){[].forEach.call(from.childNodes,function(n){
     if(n.nodeType===3){to.appendChild(document.createTextNode(n.nodeValue.replace(/ /g,' ')));return}
     if(n.nodeType!==1)return;var tag=n.tagName,st=n.getAttribute('style')||'';
@@ -603,15 +644,15 @@ function vDashboard(){
 function storyRow(x){
   var live=x.status==='published';
   var thumb=x.image_url
-    ? '<img src="'+esc(x.image_url)+'" alt="" title="Has a photo — click to edit" onclick="editStory(\''+x.id+'\')" style="width:46px;height:46px;object-fit:cover;border-radius:6px;flex-shrink:0;cursor:pointer;border:1px solid var(--g2)">'
-    : '<div onclick="editStory(\''+x.id+'\')" title="No photo yet — click to add one" style="width:46px;height:46px;border-radius:6px;background:var(--g1);display:flex;align-items:center;justify-content:center;color:var(--g4);font-size:17px;flex-shrink:0;cursor:pointer">&#128247;</div>';
+    ? '<img src="'+esc(x.image_url)+'" alt="" title="Has a photo — click to edit" data-i="'+esc(x.id)+'" onclick="editStory(this.dataset.i)" style="width:46px;height:46px;object-fit:cover;border-radius:6px;flex-shrink:0;cursor:pointer;border:1px solid var(--g2)">'
+    : '<div data-i="'+esc(x.id)+'" onclick="editStory(this.dataset.i)" title="No photo yet — click to add one" style="width:46px;height:46px;border-radius:6px;background:var(--g1);display:flex;align-items:center;justify-content:center;color:var(--g4);font-size:17px;flex-shrink:0;cursor:pointer">&#128247;</div>';
   return '<div class="row">'+thumb+'<span class="badge '+(live?'live':'draft')+'">'+(live?'Live':'Draft')+'</span>'+
-    '<div class="meta"><span class="ti" onclick="editStory(\''+x.id+'\')">'+esc(x.title||'(untitled)')+'</span>'+
+    '<div class="meta"><span class="ti" data-i="'+esc(x.id)+'" onclick="editStory(this.dataset.i)">'+esc(x.title||'(untitled)')+'</span>'+
     '<div class="su">'+esc(x.region||'')+(x.author?' · '+esc(x.author):'')+(x.date?' · '+fmtDate(x.date):'')+'</div></div>'+
     '<div class="acts">'+
-      '<button class="btn-ghost" title="Edit" aria-label="Edit story" onclick="editStory(\''+x.id+'\')">&#9998;</button>'+
-      '<button class="btn-ghost" title="Duplicate" aria-label="Duplicate story" onclick="dupStory(\''+x.id+'\')">&#10697;</button>'+
-      (isAdmin()?'<button class="btn-ghost" title="Delete" aria-label="Delete story" onclick="delStory(\''+x.id+'\')">&#128465;</button>':'')+
+      '<button class="btn-ghost" title="Edit" aria-label="Edit story" data-i="'+esc(x.id)+'" onclick="editStory(this.dataset.i)">&#9998;</button>'+
+      '<button class="btn-ghost" title="Duplicate" aria-label="Duplicate story" data-i="'+esc(x.id)+'" onclick="dupStory(this.dataset.i)">&#10697;</button>'+
+      (isAdmin()?'<button class="btn-ghost" title="Delete" aria-label="Delete story" data-i="'+esc(x.id)+'" onclick="delStory(this.dataset.i)">&#128465;</button>':'')+
     '</div></div>';
 }
 function vStories(){
@@ -643,7 +684,7 @@ function newStory(){guard(function(){editId=null;curView='story';render()})}
 var baseUpdated='';
 function editStory(id,now){if(!now&&curView!=='story'){guard(function(){editStory(id,true)});return;}
   editId=id;curView='story';baseUpdated=(stories()[id]||{}).updated_at||'';render();
-  if(apiOk)api('GET','/api/stories/'+id).then(function(r){return r.ok?r.json():null}).then(function(x){if(x){var S=stories();S[id]=Object.assign(S[id]||{},x);s('utv_stories',S);if(curView==='story'&&editId===id&&!dirty){baseUpdated=x.updated_at||'';vStoryEdit();}}}).catch(function(){});
+  if(apiOk)api('GET','/api/stories/'+encodeURIComponent(id)).then(function(r){return r.ok?r.json():null}).then(function(x){if(x){var S=stories();S[id]=Object.assign(S[id]||{},x);s('utv_stories',S);if(curView==='story'&&editId===id&&!dirty){baseUpdated=x.updated_at||'';vStoryEdit();}}}).catch(function(){});
 }
 function storyIsLive(){var x=editId&&stories()[editId];return !!(x&&x.status==='published')}
 function dupStory(id){var S=stories();var x=S[id];if(!x)return;dupSeed={title:(x.title||'Untitled')+' (copy)',author:x.author||'',region:x.region||'Global',summary:x.summary||'',body:x.body||'',read_time:x.read_time||x.readTime||'',image_url:x.image_url||'',image_caption:x.image_caption||'',image_credit:x.image_credit||'',status:'draft',date:today()};editId=null;curView='story';render();}
@@ -656,7 +697,7 @@ var pendingDel={};
 function delStory(id){
   if(!apiOk){toast('⚠️ Not connected — nothing deleted. Try again in a moment.');return;}
   var x=stories()[id]||{},t=x.title||'this story';
-  if(x.status==='published'){modal('Delete a live story?','<b>'+esc(t)+'</b> is on the website now. Deleting it removes it from the site and the apps, and any links to it stop working. If you only want it off the site, unpublish it instead.',[{label:'Cancel'},{label:'Delete',cls:'bd',run:function(){queueDel(id,t)}}]);return;}
+  if(x.status==='published'){modal('Delete a live story?','<b>'+esc(t)+'</b> is on the website now. Deleting it removes it from the site and the apps, and any links to it stop working. If you only want it off the site, unpublish it instead.'+spotsNote(id),[{label:'Cancel'},{label:'Delete',cls:'bd',run:function(){queueDel(id,t)}}]);return;}
   queueDel(id,t);
 }
 function queueDel(id,t){pendingDel[id]=setTimeout(function(){sendDel(id)},8000);
@@ -665,15 +706,15 @@ function queueDel(id,t){pendingDel[id]=setTimeout(function(){sendDel(id)},8000);
 }
 function sendDel(id){delete pendingDel[id];
   function drop(){var S=stories();delete S[id];s('utv_stories',S);render();}
-  api('DELETE','/api/admin/stories/'+id).then(function(r){if(r.ok)drop();else{render();toast(r.status===401||r.status===403?'⚠️ Only admins can delete stories. Nothing was deleted.':'⚠️ Delete failed. The story is still there.')}}).catch(function(){render();toast('⚠️ Network error. Nothing was deleted.')});
+  api('DELETE','/api/admin/stories/'+encodeURIComponent(id)).then(function(r){if(r.ok)drop();else{render();toast(r.status===401?'⚠️ You’re signed out, so nothing was deleted.':r.status===403?'⚠️ Only admins can delete stories. Nothing was deleted.':'⚠️ Delete failed. The story is still there.')}}).catch(function(){render();toast('⚠️ Network error. Nothing was deleted.')});
 }
-window.addEventListener('beforeunload',function(){Object.keys(pendingDel).forEach(function(id){clearTimeout(pendingDel[id]);fetch(API+'/api/admin/stories/'+id,{method:'DELETE',headers:hd(),keepalive:true})})});
+window.addEventListener('beforeunload',function(){Object.keys(pendingDel).forEach(function(id){clearTimeout(pendingDel[id]);fetch(API+'/api/admin/stories/'+encodeURIComponent(id),{method:'DELETE',headers:hd(),keepalive:true})})});
 function vStoryEdit(){
   var x=editId?stories()[editId]:(dupSeed||null);dupSeed=null;
   if(!x)x={title:'',author:user()?user().name:'',region:'Global',summary:'',body:'',status:'draft',date:today(),read_time:''};
   var regions=['Global','The Americas','Europe','Asia-Pacific','Middle East','Africa','The Utah Lens','Analysis','Opinion','Data'];if(x.region&&regions.indexOf(x.region)<0)regions.push(x.region);
   var live=!!(editId&&x.status==='published');
-  var rt=x.read_time||x.readTime||'',body=x.body&&x.body!=='<p>Start writing…</p>'?x.body:'';
+  var rt=x.read_time||x.readTime||'',body=x.body&&x.body!=='<p>Start writing…</p>'?utvSafeHtml(x.body):'';
   $('view').parentNode.classList.add('wide');
   var h=head((editId?'Edit story':'New story')+' <span class="status-pill badge '+(live?'live':'draft')+'">'+(live?'Live':editId?'Draft':'Not saved yet')+'</span>','<button class="bt bs" onclick="go(\'stories\')">&larr; Back</button>');
   h+='<div class="writer">';
@@ -699,7 +740,7 @@ function vStoryEdit(){
       (live?'<button class="bt bp" onclick="updateLive()">Update</button><button class="bt bs" onclick="askUnpublish()">Unpublish…</button>'
            :'<button class="bt bp" onclick="openPublish()">Publish…</button><button class="bt bs" onclick="saveFromForm(\'draft\')">Save draft</button>')+
     '</div><div class="ract-foot"><button class="linkish" onclick="openPreview()">Preview the article &#8599;</button><span id="wCount"></span></div>'+
-    (editId&&isAdmin()?'<div class="ract-foot" style="justify-content:flex-end"><button class="linkish muted" onclick="delStory(\''+editId+'\')">Delete story</button></div>':'')+'</div>'+
+    (editId&&isAdmin()?'<div class="ract-foot" style="justify-content:flex-end"><button class="linkish muted" data-i="'+esc(editId)+'" onclick="delStory(this.dataset.i)">Delete story</button></div>':'')+'</div>'+
     '<div class="rcard rdet'+(editId?'':' open')+'" id="rdet"><button class="rdet-tg" onclick="$(\'rdet\').classList.toggle(\'open\')" aria-controls="rdetBody"><span>Story details</span><span class="su" id="rdetSum"></span></button><div class="rdet-body" id="rdetBody">'+
       '<div class="fl"><label for="fr">Section</label><select id="fr" onchange="sPv()">'+regions.map(function(r){return '<option'+sel(x.region,r)+'>'+r+'</option>'}).join('')+'</select></div>'+
       '<div class="fl"><label for="fa">Author <span class="req">*</span></label><input id="fa" value="'+esc(x.author)+'" oninput="sPv()"></div>'+
@@ -714,10 +755,10 @@ function vStoryEdit(){
   '</aside></div>';
   $('view').innerHTML=h;sPv();
   ['ft','fsum'].forEach(function(id){var t=$(id);t.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();(id==='ft'?$('fsum'):$('fbody')).focus()}})});
-  offerRestore('utv_local_story_'+(editId||'new'),x,function(c){['title','author','region','date','read_time','summary','image_url','image_caption','image_credit'].forEach(function(f,i){var el=$(['ft','fa','fr','fd','frt','fsum','fimg','fcap','fcred'][i]);if(el&&c[f]!=null)el.value=c[f]});if(c.body!=null)$('fbody').innerHTML=c.body;sPv()});
+  offerRestore('utv_local_story_'+(editId||'new'),x,function(c){['title','author','region','date','read_time','summary','image_url','image_caption','image_credit'].forEach(function(f,i){var el=$(['ft','fa','fr','fd','frt','fsum','fimg','fcap','fcred'][i]);if(el&&c[f]!=null)el.value=c[f]});if(c.body!=null)$('fbody').innerHTML=utvSafeHtml(c.body);sPv()});
 }
 // Reading time at about 230 words a minute.
-function autoRead(html){var d=document.createElement('div');d.innerHTML=html||'';var w=(d.textContent||'').trim().split(/\s+/).filter(Boolean).length;return w?Math.max(1,Math.round(w/230))+' min':''}
+function autoRead(html){var d=utvParse(html);var w=(d.textContent||'').trim().split(/\s+/).filter(Boolean).length;return w?Math.max(1,Math.round(w/230))+' min':''}
 function slugFrom(t){return String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').substring(0,60)}
 // Keep the rail in step with the text: section label, word count, automatic
 // read time, photo thumbnail, the story's web address, and an open preview.
@@ -729,8 +770,8 @@ function sPv(){if(!$('fbody'))return;
   var img=$('fimg').value.trim(),th=$('wThumb');th.classList.toggle('has',!!img);th.style.backgroundImage=img?'url("'+img.replace(/"/g,'%22')+'")':'';th.textContent=img?'':'Add a photo';
   $('wLeadBtn').textContent=img?'Change photo':'Choose photo';$('wLeadRm').style.display=img?'':'none';
   if($('rdetSum'))$('rdetSum').textContent=$('fr').value+' · '+($('fa').value||'no author');
-  var a=$('wAddr');if(a){if(editId)a.innerHTML='<span>Web address</span><code>theutahview.com/article?id='+esc(editId)+'</code>';
-    else{if(!$('fslug')){a.innerHTML='<label for="fslug">Web address</label><code>theutahview.com/article?id=</code><input id="fslug" placeholder="made from the headline" oninput="this.dataset.touched=this.value?1:\'\';this.value=slugFrom(this.value)||this.value.toLowerCase()">';}
+  var a=$('wAddr');if(a){if(editId)a.innerHTML='<span>Web address</span><code>theutahview.com/article.html?id='+esc(editId)+'</code>';
+    else{if(!$('fslug')){a.innerHTML='<label for="fslug">Web address</label><code>theutahview.com/article.html?id=</code><input id="fslug" placeholder="made from the headline" oninput="this.dataset.touched=this.value?1:\'\';this.value=slugFrom(this.value)||this.value.toLowerCase()">';}
       var sl=$('fslug');if(!sl.dataset.touched)sl.value=slugFrom($('ft').value);}}
   if(previewOpen)pushPreview();
 }
@@ -760,27 +801,32 @@ function openPublish(){
     [!img||cred?'y':'w',!img?'Photo credit not needed':cred?'Photo credit: '+esc(cred):'The photo has no credit.','fcred'],
     [w>=50?'y':'w',w+(w===1?' word':' words')+(w?' · '+($('frt').value.trim()||autoRead($('fbody').innerHTML))+' read':''),'fbody']
   ];
+  var dt=$('fd').value;if(dt>today())items.push(['w','The date is '+fmtDate(dt)+', which is in the future. The story still goes live now; the date doesn’t schedule it.','fd']);
   var blocked=!t||!a;
   var body='<ul class="chk">'+items.map(function(i){return '<li><span class="m '+i[0]+'">'+(i[0]==='y'?'✓':'!')+'</span><span style="flex:1">'+i[1]+'</span>'+(i[0]!=='y'&&i[2]?'<button class="lk" onclick="closeModal();fixField(\''+i[2]+'\')">'+(i[0]==='n'?'Add':'Fix')+'</button>':'')+'</li>'}).join('')+'</ul>'+
     '<div class="goes"><b>Publishing will</b>Put the story on theutahview.com and in the apps. The first time a story goes live it also sends a push notification to app readers and, if auto-post is switched on, posts it to Instagram. Those can’t be taken back.</div>';
   modal(blocked?'Not ready to publish yet':'Publish “'+esc(t.length>60?t.slice(0,60)+'…':t)+'”?',body,[{label:'Cancel'},{label:'Publish now',cls:'bp',disabled:blocked,run:function(){saveFromForm('published')}}]);
 }
+// Front-page spots a story holds right now, for the unpublish and delete dialogs.
+function frontSpots(id){var L=homeNorm(layout()),u=[];
+  HOME_SLOTS.forEach(function(f){if(L[f[0]]===id)u.push(f[1])});HOME_LISTS.forEach(function(f){if(L[f[0]].indexOf(id)>=0)u.push(f[1])});HOME_REGIONS.forEach(function(r){if(L.regions[r]===id)u.push('Around the World · '+r)});return u}
+function spotsNote(id){var u=frontSpots(id);return u.length?'<br><br><b>It’s on the front page now</b> ('+esc(u.join(', '))+'). Choose another story for '+(u.length===1?'that spot':'those spots')+' under Homepage.':''}
 function askUnpublish(){var t=$('ft').value.trim();
-  modal('Unpublish this story?','<b>'+esc(t)+'</b> comes off the website and the apps and goes back to Drafts. Links to it stop working until it’s published again. Readers who already got the push notification keep it, and publishing again won’t send another.'+(dirty?'<br><br>Your unsaved edits are saved with it.':''),
-    [{label:'Cancel'},{label:'Unpublish',cls:'bd',run:function(){checkFresh(function(){saveFromForm('draft',function(){toast('Unpublished. It’s in Drafts now.',{ms:8000})})})}}]);
+  modal('Unpublish this story?','<b>'+esc(t)+'</b> comes off the website and the apps and goes back to Drafts. Links to it stop working until it’s published again. Readers who already got the push notification keep it, and publishing again won’t send another.'+spotsNote(editId)+(dirty?'<br><br>Your unsaved edits are saved with it.':''),
+    [{label:'Cancel'},{label:'Unpublish',cls:'bd',run:function(){saveFromForm('draft',function(){toast('Unpublished. It’s in Drafts now.',{ms:8000})})}}]);
 }
-function updateLive(){checkFresh(function(){saveFromForm('published')})}
+function updateLive(){saveFromForm('published')}
 // Before saving over an existing story, look at the server's copy. If someone
 // saved it after this edit started, say who and when instead of silently
 // overwriting their work.
 function checkFresh(next){
   if(!editId||!apiOk||!baseUpdated){next();return;}
-  api('GET','/api/stories/'+editId).then(function(r){return r.ok?r.json():null}).then(function(x){
+  session().then(function(ok){if(!ok)throw 401;return api('GET','/api/stories/'+encodeURIComponent(editId))}).then(function(r){return r.ok?r.json():null}).then(function(x){
     if(!x||!x.updated_at||x.updated_at<=baseUpdated){next();return;}
     var who=x.updated_by&&x.updated_by!==(user()||{}).email?esc(x.updated_by):'Someone (maybe you, in another tab)';
     modal('This story changed while you were editing',who+' saved it at <b>'+esc(fmtTime(x.updated_at))+'</b>, after you opened it. Saving now replaces their version with yours.',
-      [{label:'Cancel'},{label:'See their version',run:function(){clearDirty();dropLocal();var S=stories();S[editId]=Object.assign(S[editId]||{},x);s('utv_stories',S);editStory(editId,true)}},{label:'Save mine anyway',cls:'bd',run:next}]);
-  }).catch(function(){next()});
+      [{label:'Cancel'},{label:'See their version',run:function(){clearDirty();dropLocal();var S=stories();S[editId]=Object.assign(S[editId]||{},x);s('utv_stories',S);editStory(editId,true)}},{label:'Save mine anyway',cls:'bd',run:function(){baseUpdated=x.updated_at;next()}}]);
+  }).catch(function(e){if(e===401)toast(whyNot(401));else next()});
 }
 function fmtTime(ts){try{var d=new Date(String(ts).replace(' ','T')+(/Z|[+-]\d\d:?\d\d$/.test(ts)?'':'Z'));return d.toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}catch(e){return ts}}
 function rc(c){$('fbody').focus();document.execCommand(c,false,null);sPv();if(c==='undo')markDirty()}
@@ -801,6 +847,8 @@ function iImg(bodyId){bodyId=bodyId||'fbody';
 // paste an address; then caption, credit (required) and a description for
 // screen readers. done({url,cap,cred,alt}) runs on Insert.
 function imagePanel(cur,done){
+  // Sign in first if needed: the sign-in dialog would replace this panel.
+  if(!tokenFresh()){session().then(function(ok){if(ok)imagePanel(cur,done)});return}
   var body='<img class="ipv" id="ipv" alt="" '+(cur.url?'src="'+esc(cur.url)+'"':'style="display:none"')+'>'+
     '<input type="hidden" id="iUrl" value="'+esc(cur.url||'')+'">'+
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="bt bs bsm" id="iUp">&#8679; Upload from this device</button><span class="su" id="iMsg"></span></div>'+
@@ -815,9 +863,9 @@ function imagePanel(cur,done){
     run:function(v){done({url:(v.iAddr||'').trim()||v.iUrl,cap:(v.iCap||'').trim(),cred:(v.iCred||'').trim(),alt:(v.iAlt||'').trim()})}}]);
   function show(u){$('iUrl').value=u;var p=$('ipv');p.src=u;p.style.display=u?'':'none';document.querySelectorAll('#iLib button').forEach(function(b){b.classList.toggle('on',b.dataset.u===u)})}
   $('iAddr').addEventListener('input',function(){var u=this.value.trim();if(/^https?:\/\//i.test(u))show(u)});
-  $('iUp').onclick=function(){var inp=document.createElement('input');inp.type='file';inp.accept='image/*';
-    inp.onchange=function(){var f=inp.files&&inp.files[0];if(!f)return;if(f.size>5*1024*1024){$('iErr').textContent='That file is over 5 MB. Choose a smaller one.';return;}var fd=new FormData();fd.append('file',f);$('iMsg').textContent='Uploading…';
-      fetch(API+'/api/upload',{method:'POST',headers:{'Authorization':'Bearer '+token()},body:fd}).then(function(r){return r.json()}).then(function(d){if(!$('iMsg'))return;if(d.url){$('iMsg').textContent='Uploaded.';$('iAddr').value='';show(d.url)}else{$('iMsg').textContent='';$('iErr').textContent='Upload failed: '+(d.error||'try again')}}).catch(function(){if($('iErr'))$('iErr').textContent='Upload failed. Check the connection and try again.'})};
+  $('iUp').onclick=function(){var inp=document.createElement('input');inp.type='file';inp.accept=IMG_TYPES;
+    inp.onchange=function(){var f=inp.files&&inp.files[0];if(!f)return;if(f.size>5*1024*1024){$('iErr').textContent='That file is over 5 MB. Choose a smaller one.';return;}$('iMsg').textContent='Uploading…';
+      uploadFile(f).then(function(d){if(!$('iMsg'))return;if(d.url){$('iMsg').textContent='Uploaded.';$('iAddr').value='';show(d.url)}else{$('iMsg').textContent='';$('iErr').textContent='Upload failed: '+(d.error||'try again')}}).catch(function(){if($('iErr'))$('iErr').textContent='Upload failed. Check the connection and try again.'})};
     inp.click()};
   var fill=function(){var el=$('iLib');if(!el)return;if(!IMGS.length){el.innerHTML='<p class="su">No uploads yet.</p>';return;}
     el.innerHTML=IMGS.slice(0,60).map(function(x){return '<button type="button" data-u="'+esc(x.url)+'" title="'+esc(String(x.uploaded||'').slice(0,10))+'"><img src="'+esc(x.url)+'" alt="" loading="lazy"></button>'}).join('');
@@ -855,7 +903,7 @@ function collectStory(status){
   var id=editId||freeId(slugFrom($('fslug')&&$('fslug').value)||slugFrom(t)||('story-'+Date.now()));
   var rt=$('frt').value.trim()||autoRead($('fbody').innerHTML);
   return {id:id,title:t,author:a,region:$('fr').value,status:status,summary:$('fsum').value.trim(),
-    body:$('fbody').innerHTML,read_time:rt,readTime:rt,date:$('fd').value||today(),
+    body:utvSafeHtml($('fbody').innerHTML),read_time:rt,readTime:rt,date:$('fd').value||today(),
     image_url:$('fimg')?$('fimg').value.trim():'',image_caption:$('fcap')?$('fcap').value.trim():'',image_credit:$('fcred')?$('fcred').value.trim():''};
 }
 // A new story's address comes from its headline. If that address is already
@@ -868,30 +916,43 @@ function createStory(d,base,taken,tries){
   base=base||d.id;taken=taken||{};tries=tries||0;
   return api('POST','/api/admin/stories',d).then(function(r){
     if(r.status===409&&tries<20){taken[d.id]=1;d.id=freeId(base,taken);return createStory(d,base,taken,tries+1);}
-    if(!r.ok){toast(r.status===401||r.status===403?'⚠️ Not authorized':'⚠️ Save error');return false;}
-    return true;
+    if(!r.ok){toast(whyNot(r.status));return false;}
+    return r.json().catch(function(){return {}});
   }).catch(function(){toast('⚠️ Network error');return false;});
 }
 function saveFromForm(status,done){
+  if(saving)return;
   var t=$('ft').value.trim(),a=$('fa').value.trim();
   if(!t||!a){toast('⚠️ Headline and author are required. Fill them in, then save again.');fixField(t?'fa':'ft');return;}
-  var d=collectStory(status),existed=!!editId,S=stories();var wasLive=existed&&storyIsLive();
-  if(existed){S[d.id]=d;s('utv_stories',S);}
-  (existed?saveStory(d,true):createStory(d)).then(function(ok){
+  if(dirty)autosave();
+  checkFresh(function(){sendStory(status,done)});
+}
+// The list only changes once the server has accepted the save, so a story
+// never looks live (or unpublished) when it isn't.
+function sendStory(status,done){
+  if(saving||!$('fbody'))return;
+  var d=collectStory(status),existed=!!editId,wasLive=existed&&storyIsLive();
+  busy(true);
+  (existed?saveStory(d):createStory(d)).then(function(ok){
+    busy(false);
     // On failure stay on the form (the error toast is showing) so nothing typed is lost.
     if(!ok)return;
     // Note our own save's time so reopening this story doesn't mistake it for someone else's.
-    S=stories();d.updated_at=new Date().toISOString().replace('T',' ').slice(0,19);S[d.id]=d;s('utv_stories',S);
+    var S=stories();d.updated_at=ok.updated_at||new Date().toISOString().replace('T',' ').slice(0,19);S[d.id]=d;s('utv_stories',S);
     dropLocal('utv_local_story_'+(existed?d.id:'new'));clearDirty();
-    if(done)done();else toast(status==='published'?(wasLive?'✅ Updated':'✅ Published — live now'):'💾 Draft saved');
     goNow('stories');
+    if(done)done();else toast(status==='published'?(wasLive?'✅ Updated':'✅ Published — live now'):'💾 Draft saved');
   });
 }
-function saveStory(d,existed){
-  if(!apiOk){toast('⚠️ API offline — saved locally only');return Promise.resolve(false);}
-  return api(existed?'PUT':'POST',existed?'/api/admin/stories/'+d.id:'/api/admin/stories',d)
-    .then(function(r){if(!r.ok){if(r.status===401||r.status===403)toast('⚠️ Not authorized');else toast('⚠️ Save error');return false;}return true;})
-    .catch(function(){toast('⚠️ Network error');return false;});
+function saveStory(d){
+  if(!apiOk){toast('⚠️ Not connected, so nothing was saved. Try again in a moment.');return Promise.resolve(false);}
+  return api('PUT','/api/admin/stories/'+encodeURIComponent(d.id),Object.assign({base_updated_at:baseUpdated||undefined},d))
+    .then(function(r){
+      if(r.status===409){toast('⚠️ Someone else saved this story just now. Nothing was replaced. Save again to compare.');return false;}
+      if(r.status===404){toast('⚠️ This story was deleted from the website, so it wasn’t saved. Your copy is kept in this browser.');return false;}
+      if(!r.ok){toast(whyNot(r.status));return false;}
+      return r.json().catch(function(){return {}});})
+    .catch(function(){toast('⚠️ Network error. Nothing was saved; your copy is still here.');return false;});
 }
 
 /* ---------- PAGES ---------- */
@@ -900,7 +961,7 @@ function vPages(){
   var h=head('Pages','<button class="bt bp" onclick="newPage()">+ New page</button>');
   h+='<div class="list">';
   if(!ks.length)h+='<p class="empty">No pages yet.</p>';
-  else ks.forEach(function(sl){var p=P[sl];h+='<div class="row"><div class="meta"><span class="ti" data-s="'+esc(sl)+'" onclick="editPage(this.dataset.s)">'+esc(p.title||sl)+'</span><div class="su">/page.html?p='+esc(sl)+'</div></div><div class="acts"><button class="btn-ghost" data-s="'+esc(sl)+'" onclick="editPage(this.dataset.s)">&#9998;</button><button class="btn-ghost" data-s="'+esc(sl)+'" onclick="delPage(this.dataset.s)">&#128465;</button></div></div>'});
+  else ks.forEach(function(sl){var p=P[sl];h+='<div class="row"><div class="meta"><span class="ti" data-s="'+esc(sl)+'" onclick="editPage(this.dataset.s)">'+esc(p.title||sl)+'</span><div class="su">/page.html?p='+esc(sl)+'</div></div><div class="acts"><button class="btn-ghost" data-s="'+esc(sl)+'" title="Edit" aria-label="Edit page" onclick="editPage(this.dataset.s)">&#9998;</button><button class="btn-ghost" data-s="'+esc(sl)+'" title="Delete" aria-label="Delete page" onclick="delPage(this.dataset.s)">&#128465;</button></div></div>'});
   h+='</div>';$('view').innerHTML=h;
 }
 function newPage(){editSlug=null;pageBase='';curView='page';render()}
@@ -922,11 +983,11 @@ function vPageEdit(){
     '<div class="fl"><label>Subtitle</label><input id="psub" value="'+esc(p.subtitle)+'" oninput="pPv()"></div>'+
     (editSlug?'':'<div class="fl"><label>URL slug</label><input id="pslug" placeholder="e.g. our-mission"><div class="hint">Lowercase, no spaces. Leave blank to auto-generate.</div></div>')+
     '<div class="fl"><label>Body</label><div class="rtb"><button class="rb" onclick="rc2(\'bold\')"><b>B</b></button><button class="rb" onclick="rc2(\'italic\')"><i>I</i></button><button class="rb" onclick="rb2(\'H3\')">H3</button><button class="rb" onclick="rb2(\'P\')">¶</button><button class="rb" onclick="rb2(\'BLOCKQUOTE\')">“Quote</button><button class="rb" onclick="rc2(\'insertUnorderedList\')">• List</button><button class="rb" onclick="iLink(\'pbody\')">&#128279; Link</button><button class="rb" onclick="iImg(\'pbody\')">&#128247; Image</button></div>'+
-    '<div class="re" id="pbody" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Page text" data-ph="Start writing…" oninput="pPv()">'+(p.body||'')+'</div></div>'+
+    '<div class="re" id="pbody" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Page text" data-ph="Start writing…" oninput="pPv()">'+utvSafeHtml(p.body)+'</div></div>'+
     '<div class="toolbar" style="margin-top:14px"><button class="bt bp" onclick="savePage()">💾 Save page</button>'+(editSlug?'<button class="bt bd bsm" style="margin-left:auto" data-s="'+esc(editSlug)+'" onclick="delPage(this.dataset.s)">Delete</button>':'')+'</div></div>'+
     '<div class="pv"><div class="pvh">Preview</div><div class="pvb" id="ppv"></div></div>';
   $('view').innerHTML=h;pPv();
-  offerRestore('utv_local_page_'+(editSlug||'new'),p,function(c){$('pt').value=c.title||'';$('psub').value=c.subtitle||'';if($('pslug')&&c.slug)$('pslug').value=c.slug;$('pbody').innerHTML=c.body||'';pPv()});
+  offerRestore('utv_local_page_'+(editSlug||'new'),p,function(c){$('pt').value=c.title||'';$('psub').value=c.subtitle||'';if($('pslug')&&c.slug)$('pslug').value=c.slug;$('pbody').innerHTML=utvSafeHtml(c.body);pPv()});
 }
 function rc2(c){document.execCommand(c,false,null);$('pbody').focus()}
 function rb2(t){document.execCommand('formatBlock',false,'<'+t+'>');$('pbody').focus()}
@@ -937,30 +998,29 @@ function slugify(x){return String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,'-'
 // Saving checks the live copy first: a new page never replaces one that
 // already has its address, and an edit says so if someone else saved meanwhile.
 // The form stays open until the server has accepted the save.
-var pageSaving=false;
-function savePage(){if(pageSaving)return;var t=$('pt').value.trim();if(!t){toast('⚠️ The page needs a title.');fixField('pt');return;}
+function savePage(){if(saving)return;var t=$('pt').value.trim();if(!t){toast('⚠️ The page needs a title.');fixField('pt');return;}
   if(dirty)autosave();var isNew=!editSlug,slug=editSlug||slugify($('pslug').value)||slugify(t);
   if(!slug){toast('⚠️ Add a web address for this page, like our-mission.');fixField('pslug');return;}
   var kept='Your copy is kept in this browser.';
-  pageSaving=true;
-  getPage(slug).then(function(cur){pageSaving=false;
+  busy(true);
+  getPage(slug).then(function(cur){busy(false);
     if(isNew&&cur){modal('There’s already a page at that address','<b>'+esc(cur.title||slug)+'</b> uses <b>page.html?p='+esc(slug)+'</b>. Saving would replace it, so nothing was saved. Give this page a different address, or open the existing one.',
       [{label:'Open the existing page',run:function(){guard(function(){editPage(slug)})}},{label:'Change the address',cls:'bp',run:function(){fixField('pslug')}}]);return;}
     if(cur&&(cur.updated_at||'')>pageBase){modal('This page changed while you were editing',(cur.updated_by&&cur.updated_by!==(user()||{}).email?esc(cur.updated_by):'Someone (maybe you, in another tab)')+' saved it at <b>'+esc(fmtTime(cur.updated_at))+'</b>, after you opened it. Saving now replaces their version with yours.',
       [{label:'Cancel'},{label:'See their version',run:function(){clearDirty();dropLocal();editPage(slug)}},{label:'Save mine anyway',cls:'bd',run:function(){sendPage(slug,isNew)}}]);return;}
     sendPage(slug,isNew);
-  }).catch(function(){pageSaving=false;toast('⚠️ Couldn’t reach the website, so the page wasn’t saved. '+kept)});
+  }).catch(function(){busy(false);toast('⚠️ Couldn’t reach the website, so the page wasn’t saved. '+kept)});
 }
-function sendPage(slug,isNew){if(pageSaving||!$('pt'))return;pageSaving=true;var lk=localKey();
-  var d={slug:slug,title:$('pt').value.trim(),subtitle:$('psub').value.trim(),body:$('pbody').innerHTML};
-  api('POST','/api/admin/pages',isNew?Object.assign({create:true},d):d).then(function(r){pageSaving=false;
-    if(!r.ok){toast(r.status===409?'⚠️ A page with that address was just added. Choose a different address.':r.status===403?'⚠️ Only admins can save pages.':'⚠️ The page didn’t save. Your copy is kept in this browser.');return;}
+function sendPage(slug,isNew){if(saving||!$('pt'))return;busy(true);var lk=localKey();
+  var d={slug:slug,title:$('pt').value.trim(),subtitle:$('psub').value.trim(),body:utvSafeHtml($('pbody').innerHTML)};
+  api('POST','/api/admin/pages',isNew?Object.assign({create:true},d):d).then(function(r){busy(false);
+    if(!r.ok){toast(r.status===409?'⚠️ A page with that address was just added. Choose a different address.':whyNot(r.status,'Only admins can save pages.'));return;}
     keepPage(d);dropLocal(lk);clearDirty();toast('💾 Saved');goNow('pages');
-  }).catch(function(){pageSaving=false;toast('⚠️ Network error. The page didn’t save; your copy is kept in this browser.')});
+  }).catch(function(){busy(false);toast('⚠️ Network error. The page didn’t save; your copy is kept in this browser.')});
 }
 function delPage(sl){if(!confirm('Delete this page?'))return;
   if(!apiOk){toast('⚠️ Not connected — nothing deleted. Try again in a moment.');return;}
-  api('DELETE','/api/admin/pages/'+encodeURIComponent(sl)).then(function(r){if(r.ok){var P=pages();delete P[sl];s('utv_pages',P);toast('Deleted');go('pages');}else toast(r.status===401||r.status===403?'⚠️ Only admins can delete pages':'⚠️ Delete failed')}).catch(function(){toast('⚠️ Network error — nothing deleted')});
+  api('DELETE','/api/admin/pages/'+encodeURIComponent(sl)).then(function(r){if(r.ok){var P=pages();delete P[sl];s('utv_pages',P);toast('Deleted');go('pages');}else toast(r.status===401?'⚠️ You’re signed out, so nothing was deleted.':r.status===403?'⚠️ Only admins can delete pages':'⚠️ Delete failed')}).catch(function(){toast('⚠️ Network error — nothing deleted')});
 }
 
 /* ---------- HOMEPAGE builder ---------- */
@@ -1063,7 +1123,7 @@ function collectHome(){secCapture();
   return L}
 function pushHomePreview(){try{localStorage.setItem('utv_preview_layout',JSON.stringify(collectHome()))}catch(e){}}
 function openHomePreview(){pushHomePreview();homePvOpen=true;var w=window.open('index.html?preview=1','utvhomepreview');if(!w)toast('⚠️ Your browser blocked the preview window. Allow pop-ups for this site.')}
-function prevLaunch(){var p=localCopy('utv_layout_prev');return p&&p.value&&(Date.now()-p.at<7*864e5)?p:null}
+function prevLaunch(){var p=localCopy('utv_layout_prev');return p&&p.value&&p.launched&&(Date.now()-p.at<7*864e5)?p:null}
 function vHomepage(D){
   if(!D)HOME_LIVE=JSON.parse(JSON.stringify(layout()));
   var L=D||layout();
@@ -1106,17 +1166,17 @@ function secInit(L){var o=(L.section_order&&L.section_order.length)?L.section_or
 function secCapture(){secOrder.forEach(function(id){var v=$('sec_vis_'+id);if(v){secHidden=secHidden.filter(function(x){return x!==id});if(!v.checked)secHidden.push(id)}var l=$('sec_lbl_'+id);if(l)secLabels[id]=l.value})}
 function cleanLabels(){var o={};Object.keys(secLabels).forEach(function(k){var v=(secLabels[k]||'').trim();if(v)o[k]=v});return o}
 function renderSections(){var el=$('secMgr');if(!el)return;el.innerHTML=secOrder.map(function(id,i){
-  return '<div class="secrow"><span class="ord"><button class="btn-ghost" '+(i===0?'disabled':'')+' onclick="secMove(\''+id+'\',-1)">&#9650;</button><button class="btn-ghost" '+(i===secOrder.length-1?'disabled':'')+' onclick="secMove(\''+id+'\',1)">&#9660;</button></span>'+
-    '<label class="switch"><input type="checkbox" id="sec_vis_'+id+'" '+(secHidden.indexOf(id)<0?'checked':'')+'><span class="slider"></span></label>'+
+  return '<div class="secrow"><span class="ord"><button class="btn-ghost" '+(i===0?'disabled':'')+' aria-label="Move '+SEC_NAMES[id]+' up" onclick="secMove(\''+id+'\',-1)">&#9650;</button><button class="btn-ghost" '+(i===secOrder.length-1?'disabled':'')+' aria-label="Move '+SEC_NAMES[id]+' down" onclick="secMove(\''+id+'\',1)">&#9660;</button></span>'+
+    '<label class="switch"><input type="checkbox" aria-label="Show '+SEC_NAMES[id]+'" id="sec_vis_'+id+'" '+(secHidden.indexOf(id)<0?'checked':'')+'><span class="slider"></span></label>'+
     '<strong>'+SEC_NAMES[id]+'</strong>'+
-    (SEC_LABELABLE[id]?'<input type="text" id="sec_lbl_'+id+'" placeholder="Custom red header (optional)" value="'+esc(secLabels[id]||'')+'">':'<span style="flex:1"></span>')+
+    (SEC_LABELABLE[id]?'<input type="text" id="sec_lbl_'+id+'" aria-label="Custom header for '+SEC_NAMES[id]+'" placeholder="Custom red header (optional)" value="'+esc(secLabels[id]||'')+'">':'<span style="flex:1"></span>')+
     '</div>';
 }).join('')}
 function secMove(id,d){secCapture();var i=secOrder.indexOf(id),j=i+d;if(j<0||j>=secOrder.length)return;var t=secOrder[i];secOrder[i]=secOrder[j];secOrder[j]=t;renderSections();markDirty();homeChanged()}
 function collect(prefix,n){var a=[];for(var i=0;i<n;i++){var el=$(prefix+i);if(el&&el.value)a.push(el.value)}return a}
-function uploadImage(inputId){var inp=document.createElement('input');inp.type='file';inp.accept='image/*';
-  inp.onchange=function(){var f=inp.files&&inp.files[0];if(!f)return;if(f.size>5*1024*1024){toast('Image too large (5MB max)');return;}var fd=new FormData();fd.append('file',f);toast('Uploading…');
-    fetch(API+'/api/upload',{method:'POST',headers:{'Authorization':'Bearer '+token()},body:fd}).then(function(r){return r.json()}).then(function(d){if(d.url){var el=$(inputId);if(el)el.value=d.url;markDirty();homeChanged();toast('✅ Uploaded')}else toast('⚠️ '+(d.error||'Upload failed'))}).catch(function(){toast('⚠️ Upload failed')});};
+function uploadImage(inputId){var inp=document.createElement('input');inp.type='file';inp.accept=IMG_TYPES;
+  inp.onchange=function(){var f=inp.files&&inp.files[0];if(!f)return;if(f.size>5*1024*1024){toast('Image too large (5MB max)');return;}toast('Uploading…');
+    uploadFile(f).then(function(d){if(d.url){var el=$(inputId);if(el)el.value=d.url;markDirty();homeChanged();toast('✅ Uploaded')}else toast('⚠️ '+(d.error||'Upload failed'))}).catch(function(){toast('⚠️ Upload failed')});};
   inp.click();
 }
 // Launch: say what will change and what looks wrong, check nobody else
@@ -1134,20 +1194,32 @@ function launchFresh(next){fetch(API+'/api/config/layout',{cache:'no-store'}).th
     next()}).catch(function(){next()})}
 function saveHome(){
   var L=collectHome(),prev=HOME_LIVE;
-  if(!apiOk){toast('⚠️ API offline');return}
-  api('PUT','/api/admin/config/layout',{value:L}).then(function(r){
+  if(!apiOk){toast('⚠️ Not connected. Nothing changed.');return}
+  if(saving)return;busy(true);
+  api('PUT','/api/admin/config/layout',{value:L}).then(function(r){busy(false);
     if(!r.ok){toast(r.status===403?'⚠️ Only admins can launch the front page':'⚠️ Launch failed. Nothing changed. Try again.');return}
-    try{localStorage.setItem('utv_layout_prev',JSON.stringify({value:prev,at:Date.now()}))}catch(e){}
+    try{localStorage.setItem('utv_layout_prev',JSON.stringify({value:prev,launched:L,at:Date.now()}))}catch(e){}
     s('utv_layout',L);HOME_LIVE=JSON.parse(JSON.stringify(L));clearDirty();dropLocal('utv_local_home');homeChanged();
-    toast('✅ Front page launched. It’s live now.',{undo:undoLaunchNow,ms:10000})}).catch(function(){toast('⚠️ Network error. Nothing changed.')});
+    toast('✅ Front page launched. It’s live now.',{undo:undoLaunchNow,ms:10000})}).catch(function(){busy(false);toast('⚠️ Network error. Nothing changed.')});
 }
 function undoLaunch(){var p=prevLaunch();if(!p)return;modal('Undo the last launch?','This puts back the front page from before the launch at '+new Date(p.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'. It goes live at once.',[{label:'Cancel'},{label:'Put it back',cls:'bp',run:undoLaunchNow}])}
+// Putting an old front page back would also wipe a launch made since, so look first.
 function undoLaunchNow(){var p=prevLaunch();if(!p)return;
+  fetch(API+'/api/config/layout',{cache:'no-store'}).then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){
+    if(JSON.stringify(d.value)===JSON.stringify(p.launched)){putBack(p);return}
+    modal('The front page changed since that launch','Someone launched a different front page after yours. Putting yours back to how it was before also removes theirs.',[{label:'Cancel'},{label:'Keep the current one',run:function(){dropLocal('utv_layout_prev');s('utv_layout',d.value);if(curView==='homepage'&&!dirty)vHomepage()}},{label:'Put mine back anyway',cls:'bd',run:function(){putBack(p)}}]);
+  }).catch(function(){toast('⚠️ Couldn’t check the live front page. Nothing changed.')})}
+function putBack(p){
   api('PUT','/api/admin/config/layout',{value:p.value}).then(function(r){if(!r.ok){toast('⚠️ Couldn’t undo. Nothing changed.');return}
     dropLocal('utv_layout_prev');s('utv_layout',p.value);clearDirty();dropLocal('utv_local_home');if(curView==='homepage')vHomepage();toast('✅ Previous front page is back.')}).catch(function(){toast('⚠️ Network error. Nothing changed.')})}
 
 /* ---------- FOOTER ---------- */
-function vFooter(){
+// FOOT_LIVE is the footer as it was on the server when this screen opened.
+var FOOT_LIVE=null;
+function getSite(){return fetch(API+'/api/config/site',{cache:'no-store'}).then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){return d.value||{}})}
+function vFooter(redraw){
+  if(!redraw){FOOT_LIVE=JSON.parse(JSON.stringify(site()));
+    getSite().then(function(v){if(curView!=='footer'||dirty||JSON.stringify(v)===JSON.stringify(FOOT_LIVE))return;s('utv_site',v);FOOT_LIVE=v;vFooter(true)}).catch(function(){})}
   // Empty fields show what the website shows today (site-defaults.js), so a
   // Save without changes can't blank the live footer.
   var ss=site(),D=window.UTV_SITE_DEFAULTS||{};
@@ -1168,10 +1240,13 @@ function vFooter(){
 function saveFooter(){
   var cols=[];for(var c=0;c<4;c++){var t=$('sc'+c+'t').value;var lk=[];for(var i=0;i<5;i++){var lt=$('sc'+c+'l'+i+'t').value.trim(),lu=$('sc'+c+'l'+i+'u').value.trim();if(lt)lk.push({text:lt,url:lu||'#'})}if(t||lk.length)cols.push({title:t,links:lk})}
   var ss={sub_overline:$('sol').value,sub_heading:$('shd').value,sub_desc:$('sds').value,about_text:$('sabt').value,about_url:$('sabu').value,copyright:$('scp').value,footer_cols:cols};
-  var ex=site();if(ex.nav_categories)ss.nav_categories=ex.nav_categories;
-  s('utv_site',ss);
-  if(apiOk)api('PUT','/api/admin/config/site',{value:ss}).then(function(r){if(r.ok)clearDirty();toast(r.ok?'✅ Saved — live now':(r.status===403?'⚠️ Admin only':'⚠️ Error'))}).catch(function(){toast('⚠️ Network error')});
-  else toast('⚠️ API offline');
+  if(saving)return;if(!apiOk){toast('⚠️ Not connected. Nothing was saved.');return}
+  function send(live){busy(true);var v=Object.assign({},live,ss); // keep settings this screen doesn't show
+    api('PUT','/api/admin/config/site',{value:v}).then(function(r){busy(false);if(!r.ok){toast(whyNot(r.status,'Only admins can change the footer.'));return}
+      s('utv_site',v);FOOT_LIVE=v;clearDirty();toast('✅ Saved — live now')}).catch(function(){busy(false);toast('⚠️ Network error. Nothing was saved.')})}
+  getSite().then(function(live){if(JSON.stringify(live)===JSON.stringify(FOOT_LIVE)){send(live);return}
+    modal('The footer changed while you were editing','Someone saved different footer or subscribe settings after you opened this screen. Saving yours replaces theirs.',[{label:'Cancel'},{label:'See theirs',run:function(){clearDirty();s('utv_site',live);vFooter()}},{label:'Save mine anyway',cls:'bd',run:function(){send(live)}}]);
+  }).catch(function(){toast('⚠️ Couldn’t reach the website. Nothing was saved.')});
 }
 
 /* ---------- ACCESS ---------- */
@@ -1193,7 +1268,7 @@ function vAccess(){
 }
 function renderAccessList(){
   var el=$('accessList');if(!el)return;var a=acl();
-  el.innerHTML='<div class="list">'+Object.keys(a).map(function(e){return '<div class="row"><div class="avatar" style="background:var(--g3);color:var(--g6)">'+esc(e.charAt(0).toUpperCase())+'</div><div class="meta"><div class="ti" style="cursor:default">'+esc(e)+'</div><div class="su">'+esc(a[e])+'</div></div><div class="acts">'+(e!=='theutahview@gmail.com'?'<button class="bt bd bsm" onclick="aRm(\''+e+'\')">Remove</button>':'<span class="su">Owner</span>')+'</div></div>'}).join('')+'</div>';
+  el.innerHTML='<div class="list">'+Object.keys(a).map(function(e){return '<div class="row"><div class="avatar" style="background:var(--g3);color:var(--g6)">'+esc(e.charAt(0).toUpperCase())+'</div><div class="meta"><div class="ti" style="cursor:default">'+esc(e)+'</div><div class="su">'+esc(a[e])+'</div></div><div class="acts">'+(e!=='theutahview@gmail.com'?'<button class="bt bd bsm" data-i="'+esc(e)+'" onclick="aRm(this.dataset.i)">Remove</button>':'<span class="su">Owner</span>')+'</div></div>'}).join('')+'</div>';
 }
 function errMsg(x,j,fallback){if(x.status===403)return 'You must be signed in as an admin to do this';if(x.status===401)return 'Session expired — sign out and back in';return (j&&j.error)?j.error:(fallback+' (HTTP '+x.status+')')}
 function aAdd(){var e=$('ae').value.trim().toLowerCase(),r=$('ar').value;if(!e||e.indexOf('@')<0){toast('Enter a valid email');return;}
@@ -1242,7 +1317,7 @@ function copyImg(i){var u=IMGS[i].url;(navigator.clipboard?navigator.clipboard.w
 function delImg(i){var x=IMGS[i],used=imgUses(x.url);
   if(!pagesChecked&&!used.length){if(!confirm('The site’s pages haven’t loaded, so this image may still be used on one of them. Delete it anyway? This cannot be undone.'))return}
   else if(!confirm(used.length?'This image is still used in '+used.join(', ')+'. Deleting it leaves a broken picture there. Delete anyway?':'Delete this image? This cannot be undone.'))return;
-  api('DELETE','/api/admin/images?key='+encodeURIComponent(x.key)).then(function(r){if(r.ok){IMGS.splice(i,1);renderImgs();toast('Deleted')}else toast(r.status===401||r.status===403?'⚠️ Only admins can delete images':'⚠️ Delete failed')}).catch(function(){toast('⚠️ Network error')});
+  api('DELETE','/api/admin/images?key='+encodeURIComponent(x.key)).then(function(r){if(r.ok){IMGS.splice(i,1);renderImgs();toast('Deleted')}else toast(r.status===401?'⚠️ You’re signed out, so nothing was deleted.':r.status===403?'⚠️ Only admins can delete images':'⚠️ Delete failed')}).catch(function(){toast('⚠️ Network error')});
 }
 function uploadToLibrary(){var t=document.createElement('input');t.id='libTmp';t.type='hidden';document.body.appendChild(t);
   var iv=setInterval(function(){if(t.value){clearInterval(iv);t.remove();vImages()}},400);setTimeout(function(){clearInterval(iv);if(t.parentNode)t.remove()},120000);
@@ -1272,7 +1347,7 @@ function renderReports(){var el=$('repList');if(!el)return;var S=stories();
       '<div class="ti" style="cursor:default;white-space:normal">'+(x.story_id?'<a href="article.html?id='+encodeURIComponent(x.story_id)+'" target="_blank">'+esc(title)+'</a>':esc(title))+'</div>'+
       '<div style="font-size:14px;color:var(--g7);white-space:pre-wrap;margin-top:6px">'+esc(x.message)+'</div>'+
       (x.resolved_by?'<div class="su" style="margin-top:6px">'+esc(x.status==='resolved'?'Fixed':'Dismissed')+' by '+esc(x.resolved_by)+' · '+esc(String(x.resolved_at||'').slice(0,16))+'</div>':'')+
-      '</div><div class="acts">'+(x.story_id&&st?'<button class="btn-ghost" title="Edit story" onclick="editStory(\''+esc(x.story_id)+'\')">&#9998;</button>':'')+acts+'</div></div>'}).join('');
+      '</div><div class="acts">'+(x.story_id&&st?'<button class="btn-ghost" title="Edit story" aria-label="Edit story" data-i="'+esc(x.story_id)+'" onclick="editStory(this.dataset.i)">&#9998;</button>':'')+acts+'</div></div>'}).join('');
 }
 function setReport(id,status){api('PUT','/api/admin/reports/'+id,{status:status}).then(function(r){if(!r.ok)throw r.status;toast(status==='new'?'Reopened':status==='resolved'?'✅ Marked fixed':'Dismissed');return loadReports()}).catch(function(){toast('⚠️ Couldn’t update the report')})}
 
@@ -1280,7 +1355,7 @@ var ACT=[];
 var ACT_WORDS={create:'created',update:'updated',delete:'deleted',publish:'published',upload:'uploaded',grant_access:'gave access to',revoke_access:'removed access for',subscribe:'subscribed',unsubscribe:'unsubscribed',send_newsletter:'sent the newsletter',remove_subscriber:'removed subscriber'};
 function vActivity(){
   var h=head('Activity &amp; backup','<button class="bt bp" onclick="downloadBackup()">&#11015; Download backup</button>');
-  h+='<div class="card"><p class="desc" style="margin:0">The backup is one JSON file with every story, the homepage and footer settings, who has access, and the subscriber list. Keep it somewhere private: it contains readers’ email addresses.</p></div>';
+  h+='<div class="card"><p class="desc" style="margin:0">The backup is one JSON file with every story and page, the homepage and footer settings, who has access, the subscriber list, reader accounts and their saved stories (never passwords), and reader reports. Keep it somewhere private: it contains readers’ email addresses.</p></div>';
   h+='<div class="fl"><input id="actQ" placeholder="Filter by person, action or item" oninput="renderAct()"></div><div class="list" id="actList"><p class="empty"><span class="spin"></span> Loading…</p></div>';
   $('view').innerHTML=h;
   api('GET','/api/admin/audit?limit=300').then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){ACT=d.entries||[];renderAct()}).catch(function(){if($('actList'))$('actList').innerHTML='<p class="empty">Couldn’t load the activity log (admin only, or offline).</p>'});
@@ -1314,13 +1389,13 @@ function renderSubs(){var el=$('subList');if(!el)return;var q=($('subQ')?$('subQ
   if(!SUBS.length){el.innerHTML='<p class="empty">No subscribers yet.</p>';return;}
   if(!L.length){el.innerHTML='<p class="empty">No match.</p>';return;}
   el.innerHTML=L.map(function(x){var em=x.email||x;return '<div class="row"><div class="meta"><div class="ti" style="font-weight:600;cursor:default">'+esc(em)+'</div>'+(x.subscribed_at?'<div class="su">Joined '+esc((x.subscribed_at||'').split(' ')[0])+'</div>':'')+'</div>'+
-    '<div class="acts"><button class="btn-ghost" title="Remove from the newsletter" data-email="'+esc(em)+'" onclick="removeSub(this.dataset.email)">&#128465;</button></div></div>'}).join('');
+    '<div class="acts"><button class="btn-ghost" title="Remove from the newsletter" aria-label="Remove from the newsletter" data-email="'+esc(em)+'" onclick="removeSub(this.dataset.email)">&#128465;</button></div></div>'}).join('');
 }
 // Remove on the server first; the row goes only once the server agrees.
 function removeSub(em){if(!confirm('Remove '+em+' from the newsletter? They stop getting the monthly email.'))return;
   api('DELETE','/api/admin/subscribers?email='+encodeURIComponent(em)).then(function(r){
     if(r.ok){SUBS=SUBS.filter(function(x){return (x.email||x)!==em});if($('subN'))$('subN').textContent=SUBS.length;renderSubs();toast('Removed '+em);}
-    else toast(r.status===401||r.status===403?'⚠️ Admin only':'⚠️ Couldn’t remove (the live site may need the latest backend)');
+    else toast(r.status===401?'⚠️ You’re signed out, so nobody was removed.':r.status===403?'⚠️ Admin only':'⚠️ Couldn’t remove (the live site may need the latest backend)');
   }).catch(function(){toast('⚠️ Network error')});
 }
 function exportSubs(){
@@ -1328,6 +1403,14 @@ function exportSubs(){
   var csv=rows.map(function(r){return r.map(function(c){c=String(c);return /[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(',')}).join('\n');
   var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='utah-view-subscribers-'+today()+'.csv';document.body.appendChild(a);a.click();a.remove();
 }
+
+/* ---------- accessibility ---------- */
+// Tie each field to the label above it, and name fields that only have a
+// placeholder, whichever screen or dialog has just been drawn.
+function nameFields(){document.querySelectorAll('.fl>label:not([for])').forEach(function(l){var f=l.parentNode.querySelector('input:not([type=hidden]),select,textarea');if(f&&f.id)l.htmlFor=f.id});
+  document.querySelectorAll('#view input[placeholder]:not([aria-label])').forEach(function(f){if(!f.labels||!f.labels.length)f.setAttribute('aria-label',f.placeholder)})}
+new MutationObserver(nameFields).observe($('view'),{childList:true,subtree:true});
+document.addEventListener('keydown',function(e){var b=e.target;if((e.key==='Enter'||e.key===' ')&&b.getAttribute&&b.getAttribute('role')==='button'&&b.tagName!=='BUTTON'){e.preventDefault();b.click()}});
 
 check();
 </script>
