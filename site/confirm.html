@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Confirm your email | The Utah View</title>
+<meta name="robots" content="noindex">
+<script>(function(){var t;try{t=localStorage.getItem('utv_theme')}catch(e){}if(t!=='light'&&t!=='dark')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t)})()</script>
+<link rel="stylesheet" href="/theme.css">
+<style>
+:root{--red:#B53816;--ink:#141414;--g6:#555;--g2:#e3e3e3;--bg:#f7f6f4;--w:#fff}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:Georgia,'Times New Roman',serif;color:var(--ink);background:var(--bg);line-height:1.7}
+.wrap{max-width:720px;margin:0 auto;padding:40px 22px 80px}
+.top{font-family:'Helvetica Neue',Arial,sans-serif;font-size:13px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--red)}
+h1{font-size:34px;font-weight:700;margin:6px 0 4px;letter-spacing:.3px}
+.eff{font-family:'Helvetica Neue',Arial,sans-serif;font-size:13px;color:var(--g6);margin-bottom:28px}
+h2{font-family:'Helvetica Neue',Arial,sans-serif;font-size:17px;font-weight:700;margin:28px 0 8px}
+p{margin:0 0 14px;font-size:17px}
+ul{margin:0 0 14px 22px}li{margin:0 0 7px;font-size:17px}
+a{color:var(--red)}
+.rule{height:3px;width:60px;background:var(--red);margin:14px 0 24px}
+.foot{font-family:'Helvetica Neue',Arial,sans-serif;font-size:13px;color:var(--g6);margin-top:40px;border-top:1px solid var(--g2);padding-top:18px}
+.card{background:var(--w);border:1px solid var(--g2);padding:22px;margin:8px 0 18px}
+label{display:block;font-family:'Helvetica Neue',Arial,sans-serif;font-size:13px;font-weight:700;margin:12px 0 5px}
+input{width:100%;font-size:16px;padding:10px 12px;border:1px solid #bbb;background:var(--w);color:var(--ink)}
+button{margin-top:18px;font-family:'Helvetica Neue',Arial,sans-serif;font-size:15px;font-weight:700;padding:12px 18px;border:0;background:var(--red);color:#fff;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+.msg{font-family:'Helvetica Neue',Arial,sans-serif;font-size:15px;margin-top:14px}
+.err{color:var(--red)}.ok{color:#1d6b35}
+/* Smooth page changes: a quick cross-fade between pages of this site (browsers
+   without cross-document view transitions just load normally). */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .25s; animation-timing-function: ease; }
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+.alt{background:none;border:1px solid var(--g2);color:var(--g6)}#yes{margin-right:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a href="/" style="text-decoration:none">The Utah View</a></div>
+  <h1 id="h">Confirm your email</h1>
+  <div class="rule"></div>
+  <div class="card">
+    <p id="lead">Loading…</p>
+    <div id="acts" hidden><button id="yes" type="button">Confirm</button><button id="no" type="button" class="alt" hidden>This wasn’t me</button></div>
+    <p class="msg" id="msg" role="status"></p>
+  </div>
+  <div class="foot">See our <a href="/privacy.html">Privacy Policy</a>. © 2026 The Utah View, Salt Lake City, Utah.</div>
+</div>
+<script>
+// Opened from confirmation emails: #account=token (app account) or
+// #subscribe=address&x=expiry&t=signature (newsletter). The details sit after
+// "#", so they never reach a server log, and nothing happens until a button is
+// pressed, so mail scanners that open links can't confirm anything.
+(function(){
+  var API='https://api.theutahview.com',q=new URLSearchParams(location.hash.slice(1)),acct=q.get('account'),sub=q.get('subscribe');
+  function $(id){return document.getElementById(id)}
+  function say(x,cls){$('msg').textContent=x;$('msg').className='msg '+(cls||'')}
+  function send(path,body,done){$('yes').disabled=$('no').disabled=true;say('One moment\u2026');
+    fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+      .then(function(r){return r.json().catch(function(){return{}}).then(function(d){
+        if(r.ok){$('acts').hidden=true;history.replaceState(null,'',location.pathname);$('lead').textContent=done;say('')}
+        else{say(d.error||'Sorry, that didn\u2019t work. Please try again in a moment.','err');$('yes').disabled=$('no').disabled=false}})})
+      .catch(function(){say('Couldn\u2019t reach the server. Check your connection and try again.','err');$('yes').disabled=$('no').disabled=false});
+  }
+  if(acct){
+    $('h').textContent='Confirm your account';
+    $('lead').textContent='An account on The Utah View app was created with your email. Did you create it?';
+    $('yes').textContent='Yes, confirm my account';$('no').hidden=false;$('acts').hidden=false;
+    $('yes').onclick=function(){send('/api/account/verify',{token:acct},'Your email is confirmed. You can go back to the app.')};
+    $('no').onclick=function(){send('/api/account/verify',{token:acct,deny:true},'Thanks for telling us. That account has been removed.')};
+  }else if(sub){
+    $('h').textContent='Confirm your subscription';
+    $('lead').textContent='Get The Utah View\u2019s free monthly briefing at '+sub+'?';
+    $('yes').textContent='Yes, subscribe me';$('acts').hidden=false;
+    $('yes').onclick=function(){send('/api/subscribe/confirm',{email:sub,exp:q.get('x'),token:q.get('t')},'You\u2019re subscribed. Your next briefing arrives on the 1st of the month.')};
+  }else $('lead').textContent='This link is incomplete. Please open it again from the email.';
+})();
+</script>
+<script src="/theme.js" defer></script>
+</body>
+</html>

@@ -3,7 +3,9 @@ main = "worker.js"
 compatibility_date = "2024-01-01"
 
 [triggers]
-crons = ["0 9 1 * *"]
+# Newsletter on the 1st, finishing it on the 2nd to 7th if it was cut short,
+# and a daily cleanup. worker.js matches these strings exactly.
+crons = ["0 9 1 * *", "0 9 2-7 * *", "30 8 * * *"]
 
 [[d1_databases]]
 binding = "DB"

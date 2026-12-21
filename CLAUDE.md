@@ -161,6 +161,8 @@ This Mac sits behind a transparent TLS filter (ContentKeeper) + a local proxy.
   set. Deduped via the `ig_posted` D1 table. Full setup: `docs/INSTAGRAM_AUTOPOST.md`.
 
 ## Security notes
+- The Worker has tests: `cd backend && npm ci && npm test`. Run them before any
+  Worker deploy, and apply new migrations first (`backend/README.md`).
 - No secrets live in the repo. The Firebase FCM service account, Resend and
   Instagram keys are **Cloudflare Worker secrets** (`wrangler secret put …`),
   never committed. The Android upload keystore (`android/app/upload-keystore.jks`
