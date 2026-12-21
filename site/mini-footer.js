@@ -11,7 +11,7 @@
   document.head.appendChild(st);
   function draw(copy) {
     var e = function (x) { return String(x || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
-    el.innerHTML = '<div class="container"><div class="mini-foot"><span>' + e(copy) + '</span><nav>' +
+    el.innerHTML = '<div class="container"><div class="mini-foot"><span>' + e(window.utvYear ? utvYear(copy) : copy) + '</span><nav>' +
       '<a class="mf-sub" href="/#subscribe-section">Subscribe</a><a href="/?view=archive">Archive</a>' +
       '<a href="/privacy.html">Privacy Policy</a><a href="/delete-account.html">Delete my account</a></nav></div></div>';
   }
