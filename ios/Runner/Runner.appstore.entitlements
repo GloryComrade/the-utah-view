@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- App Store entitlements. Copy over Runner.entitlements before an App
-	     Store archive (docs/RELEASE.md §4); needs a paid Apple Developer team.
+	<!-- App Store entitlements, used by Release builds (docs/RELEASE.md §4);
+	     needs a paid Apple Developer team.
 	     Push: new-story notifications via Firebase Cloud Messaging, which
 	     needs the Push Notifications capability on the App ID and an APNs
 	     key uploaded to Firebase.
