@@ -41,6 +41,15 @@
 :root[data-theme="dark"] .sub-btn { background: var(--fill-red); color: #fff; }
 :root[data-theme="dark"] .action-btn.saved { background: var(--fill-red); border-color: var(--fill-red); color: #fff; }
 
+/* Skip link: hidden until reached with the keyboard. */
+.skip { position: absolute; left: -9999px; top: 8px; z-index: 700; background: var(--white, #fff); color: var(--black, #121212); padding: 10px 16px; border: 2px solid var(--red, #C4352A); font: 600 14px var(--sans, Helvetica, Arial, sans-serif); }
+.skip:focus { left: 12px; }
+main:focus { outline: none; }
+.user-btn { display: inline-flex; align-items: center; gap: 8px; background: none; border: none; padding: 2px; font: inherit; color: inherit; cursor: pointer; }
+.load-fail { text-align: center; padding: 72px 20px; }
+.load-fail h1 { font-size: 28px; line-height: 1.2; margin-bottom: 10px; }
+.load-fail p { font-size: 17px; color: var(--gray-500); margin-bottom: 22px; }
+.load-fail button { padding: 11px 26px; font: 700 13px var(--sans, Helvetica, Arial, sans-serif); color: #fff; background: var(--fill-red, var(--red)); border: none; cursor: pointer; }
 /* The sun/moon switch in the top bar. */
 .theme-toggle { display: inline-flex; align-items: center; justify-content: center; background: none; border: none; cursor: pointer; color: var(--gray-500, #666); padding: 2px 6px; }
 .theme-toggle:hover { color: var(--red, #C4352A); }

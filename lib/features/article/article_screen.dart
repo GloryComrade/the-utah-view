@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +8,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/models/models.dart';
 import '../../core/api/providers.dart';
 import '../../core/domain/story_filters.dart';
+import '../../core/notifications/push_notifications.dart';
 import '../../core/router/navigation.dart';
 import '../../core/settings/app_settings.dart';
 import '../../core/theme/theme.dart';
@@ -37,6 +40,7 @@ class _ArticleScreenState extends ConsumerState<ArticleScreen> {
   final _scroll = ScrollController();
   final _progress = ValueNotifier<double>(0);
   late final ReadAloudController _readAloud;
+  late final PushNotifications _push;
 
   @override
   void initState() {
@@ -44,12 +48,16 @@ class _ArticleScreenState extends ConsumerState<ArticleScreen> {
     _scroll.addListener(_updateProgress);
     // Saved now so dispose() doesn't touch `ref` after the widget unmounts.
     _readAloud = ref.read(readAloudProvider.notifier);
+    _push = ref.read(pushNotificationsProvider);
   }
 
   @override
   void dispose() {
     // Stop read-aloud when the reader leaves the article.
     _readAloud.stop();
+    // The first story a reader closes is when the app asks about alerts for
+    // new ones. The system only ever shows its question once.
+    unawaited(_push.requestPermission());
     _scroll.dispose();
     _progress.dispose();
     super.dispose();
@@ -68,17 +76,22 @@ class _ArticleScreenState extends ConsumerState<ArticleScreen> {
   Widget build(BuildContext context) {
     final id = widget.storyId;
     final detail = ref.watch(storyDetailProvider(id));
-    final story =
-        widget.args?.preview ??
-        ref.watch(storyIndexProvider.select((index) => index?[id])) ??
-        detail.value?.toStory();
+    // Taken down since it was cached: the error still carries the old copy,
+    // which must not be shown.
+    final error = detail.error;
+    final notFound =
+        error is ApiException && error.kind == ApiErrorKind.notFound;
+    final detailValue = notFound ? null : detail.value;
+    final listed = ref.watch(storyIndexProvider.select((index) => index?[id]));
+    final story = notFound
+        ? null
+        : widget.args?.preview ?? listed ?? detailValue?.toStory();
     final layout = ref.watch(layoutProvider).value;
     // Prefer the story's own lead image; fall back to the homepage hero only
     // when this story is the configured lead.
-    final detailValue = detail.value;
     final heroImage = detailValue != null && detailValue.imageUrl.isNotEmpty
         ? detailValue.imageUrlOrNull
-        : (layout?.heroLead == id ? layout?.heroImageUrl : null);
+        : (!notFound && layout?.heroLead == id ? layout?.heroImageUrl : null);
     final heroCaption =
         detailValue != null && detailValue.imageCaption.isNotEmpty
         ? detailValue.imageCaption
@@ -97,12 +110,6 @@ class _ArticleScreenState extends ConsumerState<ArticleScreen> {
     final gutter = context.gutter;
     const readingWidth = Insets.maxReadingWidth + 2 * Insets.gutterTablet;
 
-    final notFound =
-        detail.hasError &&
-        !detail.hasValue &&
-        detail.error is ApiException &&
-        (detail.error! as ApiException).kind == ApiErrorKind.notFound;
-
     Widget reading(Widget child) => ContentWidth(
       maxWidth: readingWidth,
       child: Padding(
@@ -112,7 +119,7 @@ class _ArticleScreenState extends ConsumerState<ArticleScreen> {
     );
 
     final Widget bodySliver;
-    if (detail.value case final value?) {
+    if (detailValue case final value?) {
       bodySliver = SliverToBoxAdapter(
         child: reading(
           Column(
@@ -191,13 +198,17 @@ class _ArticleScreenState extends ConsumerState<ArticleScreen> {
             child: Semantics(
               button: true,
               label: 'The Utah View, front page',
-              child: const UtvLogo(size: 30),
+              // Full-size tap target around the small mark.
+              child: const SizedBox.square(
+                dimension: 48,
+                child: Center(child: UtvLogo(size: 30)),
+              ),
             ),
           ),
           actions: [
             ListenButton(text: spokenText),
             const TextSizeButton(),
-            SaveStoryButton(storyId: id, detail: detail.value),
+            SaveStoryButton(storyId: id, detail: detailValue),
             ShareStoryButton(
               storyId: id,
               title: story?.title,

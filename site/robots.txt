@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /editor
+Disallow: /*?preview=
+
+Sitemap: https://theutahview.com/sitemap.xml

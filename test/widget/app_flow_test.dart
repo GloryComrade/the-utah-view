@@ -1,13 +1,19 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:utah_view/app.dart';
 import 'package:utah_view/core/api/models/models.dart';
 import 'package:utah_view/core/api/news_repository.dart';
 import 'package:utah_view/core/api/parsers.dart';
+import 'package:utah_view/core/api/providers.dart';
+import 'package:utah_view/core/auth/reader_account.dart';
 import 'package:utah_view/core/domain/story_filters.dart';
 import 'package:utah_view/core/domain/story_search.dart';
+import 'package:utah_view/core/storage/key_value_store.dart';
+import 'package:utah_view/shared/widgets/brand.dart';
 
 import '../support/app_harness.dart';
 import '../support/fixtures.dart';
@@ -187,6 +193,234 @@ void main() {
     });
   });
 
+  testWidgets('an unpublished story disappears, cached copy included', (
+    tester,
+  ) async {
+    setScreenSize(tester, const Size(390, 844));
+    final stores = seededStores();
+    final path = NewsRepository.story(lead.id).path;
+    final adapter = FakeAdapter()
+      ..routes['GET $path'] = (404, '{"error":"Not found"}');
+    await tester.pumpWidget(
+      routerTestApp(
+        location: '/story/${lead.id}',
+        stores: stores,
+        api: fakeApi(adapter),
+      ),
+    );
+    await settle(tester);
+    expect(find.text('Story not available'), findsOneWidget);
+    expect(find.text(lead.title), findsNothing);
+    expect(stores.apiCache.read(path), isNull);
+  });
+
+  testWidgets('the logo on an article is a full-size tap target', (
+    tester,
+  ) async {
+    setScreenSize(tester, const Size(390, 844));
+    await tester.pumpWidget(routerTestApp(location: '/story/${lead.id}'));
+    await settle(tester);
+    final box = tester.getSize(
+      find
+          .ancestor(
+            of: find.byType(UtvLogo),
+            matching: find.byType(GestureDetector),
+          )
+          .first,
+    );
+    expect(box.shortestSide, greaterThanOrEqualTo(48));
+  });
+
+  for (final size in const [Size(320, 568), Size(844, 390)]) {
+    testWidgets('the empty Saved screen survives the largest text at $size', (
+      tester,
+    ) async {
+      setScreenSize(tester, size);
+      tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(routerTestApp(location: '/saved'));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  group('Account', () {
+    Future<void> open(
+      WidgetTester tester, {
+      AppStores? stores,
+      FakeAdapter? adapter,
+    }) async {
+      setScreenSize(tester, const Size(390, 844));
+      await tester.pumpWidget(
+        routerTestApp(location: '/more', stores: stores, api: fakeApi(adapter)),
+      );
+      await settle(tester);
+    }
+
+    Future<void> askForReset(WidgetTester tester, String email) async {
+      await tester.ensureVisible(find.text('Forgot your password?'));
+      await settle(tester, 3);
+      await tester.tap(find.text('Forgot your password?'));
+      await settle(tester, 4);
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        email,
+      );
+      await tester.tap(find.text('Send link'));
+      await settle(tester);
+    }
+
+    testWidgets('a forgotten password gets a reset link', (tester) async {
+      final adapter = FakeAdapter()
+        ..routes['POST /api/account/forgot'] = (
+          200,
+          '{"message":"Check your email"}',
+        );
+      await open(tester, adapter: adapter);
+      await askForReset(tester, 'nope');
+      expect(find.text('Enter the email you signed up with.'), findsOneWidget);
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'reader@example.com',
+      );
+      await tester.tap(find.text('Send link'));
+      await settle(tester);
+      expect(find.textContaining('Check your inbox'), findsOneWidget);
+      final sent = adapter.requests.singleWhere(
+        (r) => r.uri.path == '/api/account/forgot',
+      );
+      expect(jsonDecode(sent.data as String), {'email': 'reader@example.com'});
+    });
+
+    testWidgets('too many reset requests show the server’s message', (
+      tester,
+    ) async {
+      final adapter = FakeAdapter()
+        ..routes['POST /api/account/forgot'] = (
+          429,
+          '{"error":"Try again in an hour."}',
+        );
+      await open(tester, adapter: adapter);
+      await askForReset(tester, 'reader@example.com');
+      expect(find.text('Try again in an hour.'), findsOneWidget);
+    });
+
+    testWidgets('an expired sign-in asks the reader to sign in again', (
+      tester,
+    ) async {
+      final stores = seededStores();
+      await stores.settings.write(
+        'account_expired_email',
+        'reader@example.com',
+      );
+      await open(tester, stores: stores);
+      expect(find.textContaining('Your sign-in expired'), findsOneWidget);
+      expect(find.text('reader@example.com'), findsOneWidget);
+    });
+
+    testWidgets('an unconfirmed email can have its link sent again', (
+      tester,
+    ) async {
+      final stores = seededStores();
+      for (final MapEntry(:key, :value) in {
+        'account_token': 't',
+        'account_email': 'reader@example.com',
+        'account_unverified': 'true',
+      }.entries) {
+        await stores.settings.write(key, value);
+      }
+      final adapter = FakeAdapter()
+        ..routes['POST /api/account/verify/resend'] = (
+          200,
+          '{"message":"Check your email"}',
+        );
+      await open(tester, stores: stores, adapter: adapter);
+      await tester.tap(find.text('Confirm your email'));
+      await settle(tester);
+      expect(find.text('Check your email for the link.'), findsOneWidget);
+      await settle(tester, 50); // Let the snack bar time out.
+    });
+
+    testWidgets('deleting an account forgets its bookmarks’ owner', (
+      tester,
+    ) async {
+      final stores = seededStores();
+      await stores.settings.write('account_token', 't');
+      await stores.settings.write('account_email', 'reader@example.com');
+      final adapter = FakeAdapter()
+        ..routes['GET /api/me/saved'] = (200, '{"ids":[]}')
+        ..routes['POST /api/account/delete'] = (200, '{"ok":true}')
+        ..routes['POST /api/account/logout'] = (200, '{"ok":true}');
+      await open(tester, stores: stores, adapter: adapter);
+      final ref = ProviderScope.containerOf(
+        tester.element(find.byType(Scaffold).first),
+      );
+      ref.listen(savedSyncProvider, (_, _) {});
+      await settle(tester);
+      await tester.tap(find.text('Delete account'));
+      await settle(tester, 4);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(TextButton, 'Delete'),
+        ),
+      );
+      await settle(tester);
+      expect(ref.read(readerAccountProvider), isNull);
+      expect(stores.settings.read(SavedSync.previousAccountKey), isNull);
+    });
+  });
+
+  group('Front page freshness', () {
+    for (final (age, fetches) in [
+      (const Duration(minutes: 5), 0),
+      (const Duration(minutes: 20), 1),
+    ]) {
+      testWidgets('coming back after ${age.inMinutes} minutes', (tester) async {
+        final adapter = FakeAdapter();
+        final stores = AppStores.inMemory();
+        await stores.apiCache.write(
+          NewsRepository.stories.path,
+          jsonEncode({
+            't': DateTime.now().subtract(age).millisecondsSinceEpoch,
+            'd': fixture('stories.json'),
+          }),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            appStoresProvider.overrideWithValue(stores),
+            apiClientProvider.overrideWithValue(fakeApi(adapter)),
+          ],
+        );
+        container.read(resumeProvider);
+        container.listen(storiesProvider, (_, _) {});
+        await settle(tester, 3);
+        int count() => adapter.requests
+            .where((r) => r.uri.path == NewsRepository.stories.path)
+            .length;
+        final before = count();
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await settle(tester, 3);
+        expect(count() - before, fetches);
+        container.dispose();
+        await tester.pump(const Duration(seconds: 30));
+      });
+    }
+  });
+
   group('Sections', () {
     testWidgets('categories use the website filter rule', (tester) async {
       setScreenSize(tester, const Size(390, 844));
@@ -259,6 +493,12 @@ void main() {
       expect(find.text('Our Mission'), findsOneWidget);
       // The CMS's internal "Home Page" entry is hidden.
       expect(find.text('Home Page'), findsNothing);
+      for (final page in parsePageList(fixture('pages.json'))) {
+        if (page.slug == 'the-communist-weekly' ||
+            page.slug == 'bi-monthly-news-letter') {
+          expect(find.text(page.title), findsNothing);
+        }
+      }
       // Signing in joins the newsletter, and the sign-in section says so.
       expect(
         find.textContaining('subscribes you to our free monthly newsletter'),

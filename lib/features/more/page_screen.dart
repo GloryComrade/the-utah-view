@@ -26,18 +26,21 @@ class PageScreen extends ConsumerWidget {
         ?.firstWhereOrNull((p) => p.slug == slug);
     final scale = ref.watch(settingsProvider.select((s) => s.readingScale));
     final news = context.news;
-    final title = page.value?.title.isNotEmpty == true
-        ? page.value!.title
-        : summary?.title ?? '';
-    final subtitle = page.value?.subtitle.isNotEmpty == true
-        ? page.value!.subtitle
-        : summary?.subtitle ?? '';
     final error = page.error;
     final notFound =
         error is ApiException && error.kind == ApiErrorKind.notFound;
+    // Taken down since it was cached: the error still carries the old copy,
+    // which must not be shown.
+    final content = notFound ? null : page.value;
+    final title = content?.title.isNotEmpty == true
+        ? content!.title
+        : summary?.title ?? '';
+    final subtitle = content?.subtitle.isNotEmpty == true
+        ? content!.subtitle
+        : summary?.subtitle ?? '';
 
     final Widget body;
-    if (page.value case final value?) {
+    if (content case final value?) {
       body = value.body.trim().isEmpty
           ? Text('This page is coming soon.', style: news.summary)
           : SelectionArea(

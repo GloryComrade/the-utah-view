@@ -18,6 +18,18 @@ class FakeSavedServer implements HttpClientAdapter {
   List<String> ids;
   int puts = 0;
 
+  /// Stories the API can't serve right now.
+  final unavailable = <String>{};
+
+  /// Set to reject every session, as the Worker does once they expire.
+  bool sessionsExpired = false;
+
+  /// What the Worker says about the email, when it says anything.
+  bool? verified;
+
+  /// The most stories the account keeps.
+  int limit = 500;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -32,17 +44,26 @@ class FakeSavedServer implements HttpClientAdapter {
       },
     );
     final path = options.uri.path;
+    if (sessionsExpired && options.headers['Authorization'] != null) {
+      return ResponseBody.fromString('{"error":"Unauthorized"}', 401);
+    }
+    if (path == '/api/account/delete' || path == '/api/account/logout') {
+      return ok({'ok': true});
+    }
     if (path == '/api/me/saved' && options.method == 'GET') {
-      return ok({'ids': ids});
+      return ok({'ids': ids, 'verified': ?verified});
     }
     if (path == '/api/me/saved' && options.method == 'PUT') {
       puts++;
       final body = jsonDecode(options.data as String) as Map<String, dynamic>;
-      ids = [for (final id in body['ids'] as List) id as String];
+      ids = [for (final id in (body['ids'] as List).take(limit)) id as String];
       return ok({'ids': ids});
     }
     if (path.startsWith('/api/stories/')) {
       final id = Uri.decodeComponent(path.split('/').last);
+      if (unavailable.contains(id)) {
+        return ResponseBody.fromString('{"error":"Not found"}', 404);
+      }
       return ok({'id': id, 'title': 'Story $id', 'body': '<p>$id</p>'});
     }
     throw DioException.connectionError(requestOptions: options, reason: 'x');
@@ -88,6 +109,12 @@ class Device {
     addTearDown(c.dispose);
     await c.read(savedSyncProvider).schedule();
     return c;
+  }
+
+  /// Stores a session for [email], as signing in does.
+  Future<void> signIn(String email) async {
+    await stores.settings.write('account_token', 'token-$email');
+    await stores.settings.write('account_email', email);
   }
 
   List<String> savedIds() =>
@@ -199,5 +226,109 @@ void main() {
     await phone.launch();
     expect(phone.savedIds(), ['local', 'x']);
     expect(server.ids..sort(), ['local', 'x']);
+  });
+
+  test('a story that fails to download stays in the account', () async {
+    final server = FakeSavedServer(['x', 'y'])..unavailable.add('y');
+    final phone = Device(server);
+    await phone.launch();
+    expect(phone.savedIds(), ['x']);
+    expect(server.ids, ['x', 'y']);
+
+    // Version 1.0.0 deleted it from the account on the next sync.
+    await phone.launch();
+    await phone.save('z');
+    expect(server.ids..sort(), ['x', 'y', 'z']);
+
+    server.unavailable.clear();
+    await phone.launch();
+    expect(phone.savedIds(), ['x', 'y', 'z']);
+  });
+
+  test('the agreed set version 1.0.0 left behind is ignored', () async {
+    final server = FakeSavedServer(['x', 'y']);
+    final phone = Device(server);
+    await phone.stores.settings.write(
+      'saved_sync_base:reader@example.com',
+      jsonEncode(['x', 'y']),
+    );
+    await phone.launch();
+    expect(phone.savedIds(), ['x', 'y']);
+    expect(server.ids..sort(), ['x', 'y']);
+  });
+
+  test('stories past the account limit stay on the phone', () async {
+    final server = FakeSavedServer()..limit = 2;
+    final phone = Device(server);
+    await phone.launch();
+    await phone.save('a');
+    await phone.save('b');
+    await phone.save('c');
+    await phone.launch();
+    await phone.launch();
+    expect(phone.savedIds(), ['a', 'b', 'c']);
+    expect(server.ids, hasLength(2));
+  });
+
+  test('an expired session signs out, keeps bookmarks and says so', () async {
+    final server = FakeSavedServer(['x']);
+    final phone = Device(server);
+    await phone.launch();
+    server.sessionsExpired = true;
+    final c = await phone.launch();
+    expect(c.read(readerAccountProvider), isNull);
+    expect(c.read(expiredSignInProvider), 'reader@example.com');
+    expect(phone.savedIds(), ['x']);
+    expect(phone.stores.settings.read('account_token'), isNull);
+
+    // Still says so after a restart, and signing back in loses nothing.
+    final again = await phone.launch();
+    expect(again.read(expiredSignInProvider), 'reader@example.com');
+    server.sessionsExpired = false;
+    await phone.signIn('reader@example.com');
+    await phone.launch();
+    expect(phone.savedIds(), ['x']);
+    expect(server.ids, ['x']);
+  });
+
+  test("one reader's bookmarks don't move to another's account", () async {
+    final first = FakeSavedServer(['theirs']);
+    final phone = Device(first);
+    final c = await phone.launch();
+    await c.read(readerAccountProvider.notifier).logOut();
+    await pumpEventQueue();
+    // Signed out, the phone keeps them, and the reader saves one more.
+    expect(phone.savedIds(), ['theirs']);
+    await phone.save('mine');
+
+    first.ids = ['other'];
+    await phone.signIn('someone@example.com');
+    await phone.launch();
+    expect(phone.savedIds(), ['mine', 'other']);
+    expect(first.ids..sort(), ['mine', 'other']);
+  });
+
+  test('signing back in to the same account keeps everything', () async {
+    final server = FakeSavedServer(['x']);
+    final phone = Device(server);
+    final c = await phone.launch();
+    await c.read(readerAccountProvider.notifier).logOut();
+    await pumpEventQueue();
+    await phone.signIn('reader@example.com');
+    await phone.launch();
+    expect(phone.savedIds(), ['x']);
+    expect(server.ids, ['x']);
+  });
+
+  test('the server says whether the email is confirmed', () async {
+    final server = FakeSavedServer()..verified = false;
+    final phone = Device(server);
+    var c = await phone.launch();
+    expect(c.read(readerAccountProvider)!.verified, isFalse);
+    c = await phone.launch();
+    expect(c.read(readerAccountProvider)!.verified, isFalse);
+    server.verified = true;
+    c = await phone.launch();
+    expect(c.read(readerAccountProvider)!.verified, isTrue);
   });
 }

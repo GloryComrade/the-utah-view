@@ -44,6 +44,10 @@ abstract class CachedEndpointNotifier<T> extends AsyncNotifier<T> {
   /// A second offline source, e.g. a bookmarked copy of a story.
   T? offlineFallback() => null;
 
+  /// Whether a 404 means the content was taken down, so the cached copy must
+  /// not be shown any more (single stories and pages, not lists).
+  bool get removedWhenNotFound => false;
+
   /// Called with every successful network response.
   void onFetched(T value) {}
 
@@ -72,6 +76,7 @@ abstract class CachedEndpointNotifier<T> extends AsyncNotifier<T> {
     if (!ref.mounted) return;
     final current = state.value;
     if (current == null ||
+        state.hasError ||
         !const DeepCollectionEquality().equals(current, fresh)) {
       state = AsyncData(fresh);
     }
@@ -81,6 +86,11 @@ abstract class CachedEndpointNotifier<T> extends AsyncNotifier<T> {
     if (!ref.mounted) return;
     try {
       await refresh();
+    } on ApiException catch (e, stack) {
+      if (e.kind != ApiErrorKind.notFound || !removedWhenNotFound) return;
+      if (!ref.mounted) return;
+      await ref.read(newsRepositoryProvider).forget(endpoint);
+      if (ref.mounted) state = AsyncError(e, stack);
     } on Object {
       // Offline or server trouble: keep showing the cached copy.
     }
@@ -114,6 +124,9 @@ class SitePageNotifier extends CachedEndpointNotifier<SitePage> {
 
   @override
   Endpoint<SitePage> get endpoint => NewsRepository.page(slug);
+
+  @override
+  bool get removedWhenNotFound => true;
 }
 
 /// Published stories, newest first (no bodies).
@@ -148,6 +161,31 @@ final sitePageProvider = AsyncNotifierProvider.autoDispose
       SitePageNotifier.new,
       retry: apiRetry,
     );
+
+/// How old the front page may be when the reader comes back to the app before
+/// it is fetched again.
+const frontPageMaxAge = Duration(minutes: 15);
+
+/// Refreshes the front page when it is older than [frontPageMaxAge]. Quiet:
+/// offline, the current one stays on screen.
+Future<void> refreshStaleFrontPage(Ref ref, {DateTime? now}) async {
+  final fetched = ref
+      .read(newsRepositoryProvider)
+      .cachedAt(NewsRepository.stories);
+  if (fetched != null &&
+      (now ?? DateTime.now()).difference(fetched) < frontPageMaxAge) {
+    return;
+  }
+  try {
+    await Future.wait([
+      ref.read(storiesProvider.notifier).refresh(),
+      ref.read(layoutProvider.notifier).refresh(),
+      ref.read(siteConfigProvider.notifier).refresh(),
+    ]);
+  } on Object {
+    // Offline or server trouble: the next return to the app tries again.
+  }
+}
 
 /// Stories by id, or null until the list has loaded once.
 final storyIndexProvider = Provider<StoryIndex?>((ref) {

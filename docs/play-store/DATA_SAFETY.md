@@ -16,7 +16,8 @@ and Firebase Cloud Messaging for push.
 - **Collected:** Yes · **Shared:** No
 - **Processing:** Not ephemeral (stored)
 - **Required or optional:** Optional (only if the user creates an account or subscribes to the newsletter)
-- **Purposes:** Account management; App functionality (newsletter delivery)
+- **Purposes:** Account management; App functionality; Developer communications
+  (the monthly newsletter, which signing in joins; readers can unsubscribe)
 
 ### 1b) Personal info → Name
 - **Collected:** Yes · **Shared:** No
@@ -31,13 +32,13 @@ and Firebase Cloud Messaging for push.
 
 ### 3) Device or other IDs → Device or other identifiers
 - **Collected:** Yes · **Shared:** No
-- **Required or optional:** Optional (only if the user enables notifications)
+- **Required or optional:** Optional (created only after the user allows notifications)
 - **Purposes:** App functionality (push notifications for new issues, via Firebase Cloud Messaging)
 - Note: handled by Google Firebase as a service provider; used to deliver notifications, not for advertising.
 
 ## NOT collected (leave unchecked)
 - Location, financial info, health, contacts, calendar, SMS/call logs, photos/videos, audio, browsing history.
-- No advertising or third-party marketing use. Data is **not sold** and **not shared** for ads.
+- No advertising or third-party marketing use; our own newsletter is declared above. Data is **not sold** and **not shared** for ads.
 - Analytics/Crashlytics are **not** enabled (the app uses only Firebase Core + Firebase Cloud Messaging).
 
 ## Google sign-in

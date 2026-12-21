@@ -1,66 +1,45 @@
-# Backend changes — reader accounts + saved-story sync
+# Backend
 
-Two additive pieces for your `utv-api` Worker + `utv-db`. Nothing existing is
-changed or dropped. **You deploy these** (they touch production).
+The API behind theutahview.com and the apps: one Cloudflare Worker
+(`deploy/worker.js`) with a D1 database, KV and R2 storage. It is live
+production with real reader data. See `docs/BACKEND.md` for how clients use it.
 
-## 1. Apply the database migration (additive — safe)
-From your Worker project (the folder with `wrangler.toml`), after copying the
-migration file over, or run it straight from this repo:
+## Test
 
 ```sh
-# production
-wrangler d1 execute utv-db --remote --file=backend/migrations/0001_accounts_saved.sql
-# (optional) local dev copy
-wrangler d1 execute utv-db --local  --file=backend/migrations/0001_accounts_saved.sql
+cd backend && npm ci && npm test
 ```
-Adds three tables: `accounts`, `sessions`, `saved_stories`. Re-running is safe
-(`CREATE TABLE IF NOT EXISTS`).
+Runs the real Worker locally with an empty database. Google, Apple, Resend and
+Firebase are stand-ins; nothing reaches the live site.
 
-## 2. Add the Worker code
-Open `backend/worker-additions.js` and paste its two blocks into your `worker.js`:
-- **Block 1 (helpers)** — top-level functions, paste above `export default`
-  (e.g. right after `corsHeaders()`).
-- **Block 2 (routes)** — paste inside `export default { async fetch() { … } }`,
-  in the public section (e.g. right after the `POST /api/unsubscribe` block).
+## Deploy
 
-Then deploy:
-```sh
-wrangler deploy
-```
+Only after Ryan's OK, from the repo root, in this order:
 
-## 3. What it adds
-- `POST /api/account/signup` `{ email, password, name? }` → `{ token, email, name }`
-- `POST /api/account/login`  `{ email, password }` → `{ token, email, name }`
-- `POST /api/account/logout` (Bearer session token)
-- `GET  /api/me/saved` → `{ ids: [...] }`
-- `PUT  /api/me/saved` `{ ids: [...] }` → replaces the set
+1. New migrations, one at a time:
+   `wrangler d1 execute utv-db --remote --file=backend/migrations/<file>.sql`
+2. The Worker: `wrangler deploy --config backend/deploy/wrangler.toml`
+3. The website, if `site/` or `functions/` changed (see `CLAUDE.md`).
 
-`/api/me/saved` accepts **either** a password-account **session token** or a
-**Google ID token** as `Authorization: Bearer …`, so saved stories work for both
-sign-in types, keyed by email.
+The migrations hold every change since October 2026. The tables from before
+that (stories, users, subscribers, site_config, pages, audit_log) were made by
+hand; `test/base-schema.sql` is a reconstruction from the Worker's queries, for
+tests only. Save the real one with
+`wrangler d1 export utv-db --remote --no-data --output=backend/schema.sql`.
 
-## 4. Quick test after deploy
-```sh
-# sign up
-curl -s -X POST https://api.theutahview.com/api/account/signup \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"you@example.com","password":"testpass123","name":"You"}'
-# -> {"token":"…","email":"you@example.com","name":"You"}
+## Accounts
 
-# save some stories (use the token from above)
-curl -s -X PUT https://api.theutahview.com/api/me/saved \
-  -H "Authorization: Bearer <TOKEN>" -H 'Content-Type: application/json' \
-  -d '{"ids":["some-story-id"]}'
+- **Editors** use Google sign-in and the `users` table. A role is tied to the
+  Google account that first uses it; granting access again resets that.
+- **Readers** use Google, Apple or email and password. Until an email account's
+  address is confirmed it works normally but has its own saved list
+  (`acct:<id>` in `saved_stories`) and can't reach anything else stored for
+  that address.
+- Passwords are salted PBKDF2-SHA256 at 100,000 rounds, the most Workers allow.
+  Sessions last 30 days, renew while in use and are stored hashed.
 
-# read them back
-curl -s https://api.theutahview.com/api/me/saved -H "Authorization: Bearer <TOKEN>"
-# -> {"ids":["some-story-id"]}
-```
+## Secrets
 
-## Security notes
-- Passwords are PBKDF2-SHA256 (100k iterations, per-user salt). Sessions are
-  random 256-bit tokens, 30-day expiry.
-- The old `ADMIN_API_KEY` + `X-User-Email` admin login was removed from
-  `authenticate()` and the secret deleted on 2026-10-22; admin access is
-  Google sign-in + the `users` table only.
-- The app will send the session/Google token over HTTPS only.
+Set with `wrangler secret put`, never committed: `RESEND_API_KEY`,
+`REPORTS_EMAIL`, `UNSUB_SECRET`, `FCM_SERVICE_ACCOUNT`, `APPLE_TEAM_ID`,
+`APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `IG_ACCESS_TOKEN`, `IG_USER_ID`.

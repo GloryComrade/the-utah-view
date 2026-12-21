@@ -8,14 +8,25 @@ enum ApiErrorKind { offline, timeout, notFound, server, invalidResponse }
 
 /// A failed API call, classified so the UI can pick the right message.
 class ApiException implements Exception {
-  const ApiException(this.kind, {this.statusCode, this.detail});
+  const ApiException(
+    this.kind, {
+    this.statusCode,
+    this.detail,
+    this.serverMessage,
+  });
 
   final ApiErrorKind kind;
   final int? statusCode;
   final String? detail;
 
+  /// The `error` text the Worker sent with a failed request, if any.
+  final String? serverMessage;
+
   /// Short, reader-facing explanation.
   String get userMessage => switch (kind) {
+    // Too many tries: the Worker says how long to wait.
+    _ when statusCode == 429 =>
+      serverMessage ?? 'Too many tries. Please wait a while and try again.',
     ApiErrorKind.offline =>
       "You're offline. Check your connection and try again.",
     ApiErrorKind.timeout =>
@@ -123,6 +134,17 @@ class ApiClient {
     }
   }
 
+  /// `{ "error": "..." }` → the text, else null.
+  static String? _errorText(Object? body) {
+    try {
+      final json = body is String ? jsonDecode(body) : body;
+      final error = json is Map ? json['error'] : null;
+      return error is String && error.trim().isNotEmpty ? error.trim() : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
   static ApiException _classify(DioException e) {
     switch (e.type) {
       case DioExceptionType.connectionTimeout:
@@ -137,6 +159,7 @@ class ApiClient {
         return ApiException(
           status == 404 ? ApiErrorKind.notFound : ApiErrorKind.server,
           statusCode: status,
+          serverMessage: _errorText(e.response?.data),
         );
       case DioExceptionType.badCertificate:
       case DioExceptionType.cancel:

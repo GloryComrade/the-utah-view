@@ -19,7 +19,7 @@ class Endpoint<T> {
   String toString() => 'Endpoint($path)';
 }
 
-enum SubscribeResult { subscribed, alreadySubscribed }
+enum SubscribeResult { subscribed, alreadySubscribed, confirmEmailSent }
 
 enum UnsubscribeResult { unsubscribed, confirmEmailSent }
 
@@ -59,6 +59,10 @@ class NewsRepository {
     }
   }
 
+  /// Drops the cached response for [endpoint], e.g. an unpublished story.
+  Future<void> forget(Endpoint<Object?> endpoint) =>
+      _cache.delete(endpoint.cacheKey);
+
   /// When [endpoint] was last fetched successfully.
   DateTime? cachedAt(Endpoint<Object?> endpoint) =>
       _readEntry(endpoint.cacheKey)?.fetchedAt;
@@ -84,7 +88,9 @@ class NewsRepository {
 
   Future<SubscribeResult> subscribe(String email) async {
     final json = await _api.postJson('/api/subscribe', {'email': email});
-    final message = coerceJsonString(asJsonMap(json)?['message']);
+    final map = asJsonMap(json);
+    if (map?['confirm'] == true) return SubscribeResult.confirmEmailSent;
+    final message = coerceJsonString(map?['message']);
     return message.toLowerCase().contains('already')
         ? SubscribeResult.alreadySubscribed
         : SubscribeResult.subscribed;
