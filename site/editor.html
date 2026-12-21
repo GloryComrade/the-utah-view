@@ -202,7 +202,7 @@ body.has-dirty .main{padding-bottom:80px}
 .w-tools .sep{width:1px;background:var(--g2);margin:3px 4px}
 .re.w-body{border:none;border-radius:0;padding:6px 0 0;min-height:52vh;max-height:none;overflow:visible;font-size:18.5px;line-height:1.75}
 .re.w-body:focus{border:none}
-.re.w-body:empty:before{content:attr(data-ph);color:var(--g3)}
+.re.w-body:empty:before,#pbody:empty:before{content:attr(data-ph);color:var(--g3)}
 .re a{color:var(--red);text-decoration:underline}
 .wrail{position:sticky;top:12px;display:flex;flex-direction:column;gap:14px;min-width:0}
 .rcard{background:var(--w);border:1px solid var(--g2);border-radius:var(--rad);padding:14px 16px}
@@ -469,7 +469,7 @@ function markDirty(){if(!EDIT_VIEWS[curView])return;if(!dirty){dirty=true;$('dir
 function clearDirty(){dirty=false;clearTimeout(_auto);$('dirtybar').classList.remove('on');document.body.classList.remove('has-dirty');$('dirtyNote').textContent=''}
 function saveLabel(){if(curView==='story')return storyIsLive()?'Update':'Save draft';if(curView==='page')return 'Save page';if(curView==='homepage')return 'Launch…';return 'Save'}
 function dirtySave(){if(curView==='story'){if(storyIsLive())updateLive();else saveFromForm('draft');}else if(curView==='page')savePage();else if(curView==='homepage')openLaunch();else if(curView==='footer')saveFooter()}
-function discardChanges(){modal('Discard your changes?','Everything you changed since the last save on this screen goes back to how it was.',[{label:'Keep editing'},{label:'Discard',cls:'bd',run:function(){dropLocal();clearDirty();if(curView==='story'&&editId)editStory(editId,true);else if(curView==='page')editPage(editSlug);else render();}}])}
+function discardChanges(){modal('Discard your changes?','Everything you changed since the last save on this screen goes back to how it was.',[{label:'Keep editing'},{label:'Discard',cls:'bd',run:function(){dropLocal();clearDirty();if(curView==='story'&&editId)editStory(editId,true);else if(curView==='page'&&editSlug)editPage(editSlug);else render();}}])}
 function localKey(){if(curView==='story')return 'utv_local_story_'+(editId||'new');if(curView==='page')return 'utv_local_page_'+(editSlug||'new');if(curView==='homepage')return 'utv_local_home';return ''}
 function autosave(){var k=localKey();if(!k||!dirty)return;var d;
   if(curView==='story'&&$('ft'))d={title:$('ft').value,author:$('fa').value,region:$('fr').value,date:$('fd').value,read_time:$('frt').value,summary:$('fsum').value,image_url:$('fimg').value,image_caption:$('fcap').value,image_credit:$('fcred').value,body:$('fbody').innerHTML};
@@ -900,11 +900,21 @@ function vPages(){
   var h=head('Pages','<button class="bt bp" onclick="newPage()">+ New page</button>');
   h+='<div class="list">';
   if(!ks.length)h+='<p class="empty">No pages yet.</p>';
-  else ks.forEach(function(sl){var p=P[sl];h+='<div class="row"><div class="meta"><span class="ti" onclick="editPage(\''+sl+'\')">'+esc(p.title||sl)+'</span><div class="su">/page.html?p='+esc(sl)+'</div></div><div class="acts"><button class="btn-ghost" onclick="editPage(\''+sl+'\')">&#9998;</button><button class="btn-ghost" onclick="delPage(\''+sl+'\')">&#128465;</button></div></div>'});
+  else ks.forEach(function(sl){var p=P[sl];h+='<div class="row"><div class="meta"><span class="ti" data-s="'+esc(sl)+'" onclick="editPage(this.dataset.s)">'+esc(p.title||sl)+'</span><div class="su">/page.html?p='+esc(sl)+'</div></div><div class="acts"><button class="btn-ghost" data-s="'+esc(sl)+'" onclick="editPage(this.dataset.s)">&#9998;</button><button class="btn-ghost" data-s="'+esc(sl)+'" onclick="delPage(this.dataset.s)">&#128465;</button></div></div>'});
   h+='</div>';$('view').innerHTML=h;
 }
-function newPage(){editSlug=null;curView='page';render()}
-function editPage(sl){editSlug=sl;curView='page';render()}
+function newPage(){editSlug=null;pageBase='';curView='page';render()}
+// The page list from the server has no body text, so opening a page always
+// loads the live copy first. The form only appears once that text is here:
+// saving a form that never had it would replace the live page.
+var pageBase='';
+function getPage(sl){return fetch(API+'/api/pages/'+encodeURIComponent(sl),{cache:'no-store'}).then(function(r){if(r.status===404)return null;if(!r.ok)throw r.status;return r.json()})}
+function keepPage(p){var P=pages();P[p.slug]=p;s('utv_pages',P)}
+function editPage(sl){editSlug=sl;curView='page';render();
+  $('view').innerHTML=head('Edit page','<button class="bt bs" onclick="go(\'pages\')">&larr; Back</button>')+'<div class="card" role="status"><p class="empty"><span class="spin"></span> Loading the page…</p></div>';
+  getPage(sl).then(function(p){if(curView!=='page'||editSlug!==sl)return;if(!p)throw 404;keepPage(p);pageBase=p.updated_at||'';vPageEdit()})
+    .catch(function(e){if(curView!=='page'||editSlug!==sl)return;
+      $('view').innerHTML=head('Edit page','<button class="bt bs" onclick="go(\'pages\')">&larr; Back</button>')+'<div class="card" role="alert"><p class="empty">'+(e===404?'This page no longer exists on the website.':'Couldn’t load the page, so it can’t be edited right now. Nothing was changed.')+'<br><br>'+(e===404?'':'<button class="bt bp" onclick="editPage(editSlug)">Try again</button>')+'</p></div>'})}
 function vPageEdit(){
   var p=editSlug?pages()[editSlug]:{title:'',subtitle:'',body:''};if(!p)p={title:'',subtitle:'',body:''};
   var h=head(editSlug?'Edit page':'New page','<button class="bt bs" onclick="go(\'pages\')">&larr; Back</button>');
@@ -912,8 +922,8 @@ function vPageEdit(){
     '<div class="fl"><label>Subtitle</label><input id="psub" value="'+esc(p.subtitle)+'" oninput="pPv()"></div>'+
     (editSlug?'':'<div class="fl"><label>URL slug</label><input id="pslug" placeholder="e.g. our-mission"><div class="hint">Lowercase, no spaces. Leave blank to auto-generate.</div></div>')+
     '<div class="fl"><label>Body</label><div class="rtb"><button class="rb" onclick="rc2(\'bold\')"><b>B</b></button><button class="rb" onclick="rc2(\'italic\')"><i>I</i></button><button class="rb" onclick="rb2(\'H3\')">H3</button><button class="rb" onclick="rb2(\'P\')">¶</button><button class="rb" onclick="rb2(\'BLOCKQUOTE\')">“Quote</button><button class="rb" onclick="rc2(\'insertUnorderedList\')">• List</button><button class="rb" onclick="iLink(\'pbody\')">&#128279; Link</button><button class="rb" onclick="iImg(\'pbody\')">&#128247; Image</button></div>'+
-    '<div class="re" id="pbody" contenteditable="true" oninput="pPv()">'+(p.body||'<p>Start writing…</p>')+'</div></div>'+
-    '<div class="toolbar" style="margin-top:14px"><button class="bt bp" onclick="savePage()">💾 Save page</button>'+(editSlug?'<button class="bt bd bsm" style="margin-left:auto" onclick="delPage(\''+editSlug+'\')">Delete</button>':'')+'</div></div>'+
+    '<div class="re" id="pbody" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Page text" data-ph="Start writing…" oninput="pPv()">'+(p.body||'')+'</div></div>'+
+    '<div class="toolbar" style="margin-top:14px"><button class="bt bp" onclick="savePage()">💾 Save page</button>'+(editSlug?'<button class="bt bd bsm" style="margin-left:auto" data-s="'+esc(editSlug)+'" onclick="delPage(this.dataset.s)">Delete</button>':'')+'</div></div>'+
     '<div class="pv"><div class="pvh">Preview</div><div class="pvb" id="ppv"></div></div>';
   $('view').innerHTML=h;pPv();
   offerRestore('utv_local_page_'+(editSlug||'new'),p,function(c){$('pt').value=c.title||'';$('psub').value=c.subtitle||'';if($('pslug')&&c.slug)$('pslug').value=c.slug;$('pbody').innerHTML=c.body||'';pPv()});
@@ -924,11 +934,29 @@ function pPv(){var el=$('ppv');if(!el)return;el.innerHTML='<div class="pt">'+esc
 // A typed slug gets the same cleanup as an auto one (lowercase, no spaces), so
 // a slug like "About Us" can't produce a link that 404s.
 function slugify(x){return String(x||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').substring(0,40)}
-function savePage(){var t=$('pt').value.trim();if(!t){toast('⚠️ The page needs a title.');fixField('pt');return;}var lk=localKey();if(dirty)autosave();var slug=editSlug||slugify($('pslug')?$('pslug').value:'')||slugify(t);
-  var P=pages();P[slug]={slug:slug,title:t,subtitle:$('psub').value.trim(),body:$('pbody').innerHTML};s('utv_pages',P);editSlug=slug;
-  if(apiOk)api('POST','/api/admin/pages',{slug:slug,title:t,subtitle:P[slug].subtitle,body:P[slug].body}).then(function(r){if(r.ok)dropLocal(lk);toast(r.ok?'💾 Saved':(r.status===403?'⚠️ Only admins can save pages.':'⚠️ The page didn’t save. Your copy is kept in this browser; open the page again to restore it.'))}).catch(function(){toast('⚠️ Network error. The page didn’t save; your copy is kept in this browser.')});
-  else toast('⚠️ Not connected. The page didn’t save; your copy is kept in this browser.');
-  clearDirty();goNow('pages');
+// Saving checks the live copy first: a new page never replaces one that
+// already has its address, and an edit says so if someone else saved meanwhile.
+// The form stays open until the server has accepted the save.
+var pageSaving=false;
+function savePage(){if(pageSaving)return;var t=$('pt').value.trim();if(!t){toast('⚠️ The page needs a title.');fixField('pt');return;}
+  if(dirty)autosave();var isNew=!editSlug,slug=editSlug||slugify($('pslug').value)||slugify(t);
+  if(!slug){toast('⚠️ Add a web address for this page, like our-mission.');fixField('pslug');return;}
+  var kept='Your copy is kept in this browser.';
+  pageSaving=true;
+  getPage(slug).then(function(cur){pageSaving=false;
+    if(isNew&&cur){modal('There’s already a page at that address','<b>'+esc(cur.title||slug)+'</b> uses <b>page.html?p='+esc(slug)+'</b>. Saving would replace it, so nothing was saved. Give this page a different address, or open the existing one.',
+      [{label:'Open the existing page',run:function(){guard(function(){editPage(slug)})}},{label:'Change the address',cls:'bp',run:function(){fixField('pslug')}}]);return;}
+    if(cur&&(cur.updated_at||'')>pageBase){modal('This page changed while you were editing',(cur.updated_by&&cur.updated_by!==(user()||{}).email?esc(cur.updated_by):'Someone (maybe you, in another tab)')+' saved it at <b>'+esc(fmtTime(cur.updated_at))+'</b>, after you opened it. Saving now replaces their version with yours.',
+      [{label:'Cancel'},{label:'See their version',run:function(){clearDirty();dropLocal();editPage(slug)}},{label:'Save mine anyway',cls:'bd',run:function(){sendPage(slug,isNew)}}]);return;}
+    sendPage(slug,isNew);
+  }).catch(function(){pageSaving=false;toast('⚠️ Couldn’t reach the website, so the page wasn’t saved. '+kept)});
+}
+function sendPage(slug,isNew){if(pageSaving||!$('pt'))return;pageSaving=true;var lk=localKey();
+  var d={slug:slug,title:$('pt').value.trim(),subtitle:$('psub').value.trim(),body:$('pbody').innerHTML};
+  api('POST','/api/admin/pages',isNew?Object.assign({create:true},d):d).then(function(r){pageSaving=false;
+    if(!r.ok){toast(r.status===409?'⚠️ A page with that address was just added. Choose a different address.':r.status===403?'⚠️ Only admins can save pages.':'⚠️ The page didn’t save. Your copy is kept in this browser.');return;}
+    keepPage(d);dropLocal(lk);clearDirty();toast('💾 Saved');goNow('pages');
+  }).catch(function(){pageSaving=false;toast('⚠️ Network error. The page didn’t save; your copy is kept in this browser.')});
 }
 function delPage(sl){if(!confirm('Delete this page?'))return;
   if(!apiOk){toast('⚠️ Not connected — nothing deleted. Try again in a moment.');return;}
@@ -1196,8 +1224,13 @@ function vImages(){
   var h=head('Images','<button class="bt bp" onclick="uploadToLibrary()">&#8679; Upload image</button>');
   h+='<div class="card"><p class="desc" style="margin:0">Everything uploaded through the editor. Click <b>Copy link</b> to use a photo in a story, page or the homepage.</p></div><div id="imgGrid"><p class="empty"><span class="spin"></span> Loading…</p></div>';
   $('view').innerHTML=h;
+  loadPageBodies();
   api('GET','/api/admin/images').then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){IMGS=(d.images||[]).sort(function(a,b){return String(b.uploaded||'').localeCompare(String(a.uploaded||''))});renderImgs()}).catch(function(){if($('imgGrid'))$('imgGrid').innerHTML='<p class="empty">Couldn’t load images (offline?).</p>'});
 }
+// Page text isn't in the page list, so fetch it before judging what's in use.
+// Until every page has loaded, deleting says it can't be sure.
+var pagesChecked=false;
+function loadPageBodies(){pagesChecked=false;return fetch(API+'/api/pages').then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){return Promise.all((d.pages||[]).map(function(p){return getPage(p.slug)}))}).then(function(L){L.forEach(function(p){if(p)keepPage(p)});pagesChecked=true;renderImgs()}).catch(function(){})}
 function renderImgs(){var el=$('imgGrid');if(!el)return;
   if(!IMGS.length){el.innerHTML='<p class="empty">No uploads yet.</p>';return;}
   el.innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px">'+IMGS.map(function(x,i){var used=imgUses(x.url);
@@ -1207,7 +1240,8 @@ function renderImgs(){var el=$('imgGrid');if(!el)return;
 }
 function copyImg(i){var u=IMGS[i].url;(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(function(){toast('Link copied')}).catch(function(){prompt('Copy this link:',u)})}
 function delImg(i){var x=IMGS[i],used=imgUses(x.url);
-  if(!confirm(used.length?'This image is still used in '+used.join(', ')+'. Deleting it leaves a broken picture there. Delete anyway?':'Delete this image? This cannot be undone.'))return;
+  if(!pagesChecked&&!used.length){if(!confirm('The site’s pages haven’t loaded, so this image may still be used on one of them. Delete it anyway? This cannot be undone.'))return}
+  else if(!confirm(used.length?'This image is still used in '+used.join(', ')+'. Deleting it leaves a broken picture there. Delete anyway?':'Delete this image? This cannot be undone.'))return;
   api('DELETE','/api/admin/images?key='+encodeURIComponent(x.key)).then(function(r){if(r.ok){IMGS.splice(i,1);renderImgs();toast('Deleted')}else toast(r.status===401||r.status===403?'⚠️ Only admins can delete images':'⚠️ Delete failed')}).catch(function(){toast('⚠️ Network error')});
 }
 function uploadToLibrary(){var t=document.createElement('input');t.id='libTmp';t.type='hidden';document.body.appendChild(t);
