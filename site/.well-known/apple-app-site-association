@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["2Y9KNT8528.com.theutahview.ios"],
+        "components": [{ "/": "/article*" }, { "/": "/page*" }]
+      }
+    ]
+  }
+}

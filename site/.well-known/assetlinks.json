@@ -1,0 +1,15 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.theutahview.app",
+      "sha256_cert_fingerprints": [
+        "51:A4:56:47:DC:05:C2:C5:13:E2:D4:16:51:6D:DD:60:7B:2A:80:5D:83:D3:1D:7C:B0:CE:A1:44:4E:E3:41:7A",
+        "71:16:02:FA:F9:D3:88:CA:F4:13:86:08:69:38:2D:D7:52:68:30:A5:03:96:CA:48:09:97:99:9F:64:BD:64:FF",
+        "75:DC:38:2E:17:C7:FE:91:37:D7:09:FB:5D:68:75:CA:BC:87:FE:CB:6D:C9:6C:92:83:E7:FA:B5:9C:5D:5A:4C",
+        "29:30:33:1E:B3:0D:AB:09:F2:05:38:5E:1D:28:0E:AB:78:0A:09:48:42:49:51:CC:2C:B4:49:DF:55:16:D7:F2"
+      ]
+    }
+  }
+]

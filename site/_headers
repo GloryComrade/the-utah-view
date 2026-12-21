@@ -14,3 +14,7 @@
   Cache-Control: public, max-age=86400
 /apple-touch-icon.png
   Cache-Control: public, max-age=86400
+
+# iPhone link file (no extension, so its type has to be set here).
+/.well-known/apple-app-site-association
+  Content-Type: application/json
