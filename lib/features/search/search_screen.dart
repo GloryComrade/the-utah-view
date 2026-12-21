@@ -67,7 +67,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             )
           : const Center(child: CircularProgressIndicator.adaptive());
     } else if (results.isEmpty) {
-      body = MessageView(
+      body = ScrollableMessage(
         icon: Icons.search_off_rounded,
         title: 'No results for “${_query.trim()}”',
         message:

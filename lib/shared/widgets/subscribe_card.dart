@@ -72,15 +72,19 @@ class _SubscribeCardState extends ConsumerState<SubscribeCard> {
       _email.clear();
       setState(() {
         _status = _Status.done;
-        _message = result == SubscribeResult.alreadySubscribed
-            ? "You're already subscribed!"
-            : 'Welcome aboard. Your first briefing arrives next month.';
+        _message = switch (result) {
+          SubscribeResult.alreadySubscribed => "You're already subscribed!",
+          SubscribeResult.confirmEmailSent =>
+            'Check your email and tap the link to finish signing up.',
+          SubscribeResult.subscribed =>
+            'Welcome aboard. Your first briefing arrives next month.',
+        };
       });
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
         _status = _Status.failed;
-        _message = e.kind == ApiErrorKind.offline
+        _message = e.kind == ApiErrorKind.offline || e.statusCode == 429
             ? e.userMessage
             : "We couldn't sign you up just now. Please try again.";
       });

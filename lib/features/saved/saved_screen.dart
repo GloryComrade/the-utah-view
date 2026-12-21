@@ -54,7 +54,7 @@ class _SavedScreenState extends ConsumerState<SavedScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Saved')),
       body: saved.isEmpty
-          ? const MessageView(
+          ? const ScrollableMessage(
               icon: Icons.bookmark_border_rounded,
               title: 'No saved stories yet',
               message:

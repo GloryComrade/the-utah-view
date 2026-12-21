@@ -151,4 +151,15 @@ void main() {
       );
     });
   });
+
+  test('a sign-up that needs confirming says so', () async {
+    adapter.routes['POST /api/subscribe'] = (
+      200,
+      '{"message":"Check your email","confirm":true}',
+    );
+    expect(
+      await repo.subscribe('reader@example.com'),
+      SubscribeResult.confirmEmailSent,
+    );
+  });
 }

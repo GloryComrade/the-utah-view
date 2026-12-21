@@ -8,6 +8,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../api/providers.dart';
 import 'auth_service.dart';
+import 'reader_account.dart';
 
 /// Reactive Google Sign-In (Phase 2 groundwork).
 ///
@@ -16,6 +17,9 @@ import 'auth_service.dart';
 /// `/api/me/saved` (see docs/PHASE2.md). On the web, interactive sign-in is the
 /// Google-rendered button ([googleSignInButton]); on mobile it's [signIn].
 class AuthController extends AsyncNotifier<AuthUser?> {
+  /// Set while the reader is signed in with Google on this phone.
+  static const _kUsedGoogle = 'google_signed_in';
+
   bool _listening = false;
   AuthUser? _current;
 
@@ -46,7 +50,9 @@ class AuthController extends AsyncNotifier<AuthUser?> {
           onError: (Object e) => debugPrint('Google sign-in event: $e'),
         );
       }
-      await signIn.attemptLightweightAuthentication();
+      if (_mayRestoreSilently) {
+        await signIn.attemptLightweightAuthentication();
+      }
     } catch (e) {
       // Sign-in unavailable (e.g. origin not yet authorized); stay signed out.
       // A failed lightweight attempt after a good initialize is not an error.
@@ -54,6 +60,13 @@ class AuthController extends AsyncNotifier<AuthUser?> {
       debugPrint('Google sign-in setup: $e');
     }
   }
+
+  /// On Android the "silent" restore opens Google's account sheet for anyone
+  /// who hasn't signed in, so only try it for readers who have.
+  bool get _mayRestoreSilently =>
+      kIsWeb ||
+      defaultTargetPlatform != TargetPlatform.android ||
+      ref.read(appStoresProvider).settings.read(_kUsedGoogle) == 'true';
 
   void _onEvent(GoogleSignInAuthenticationEvent event) {
     switch (event) {
@@ -73,6 +86,7 @@ class AuthController extends AsyncNotifier<AuthUser?> {
       photoUrl: user.photoUrl,
     );
     state = AsyncData(_current);
+    unawaited(ref.read(appStoresProvider).settings.write(_kUsedGoogle, 'true'));
   }
 
   /// Interactive sign-in on platforms that support it (mobile/desktop).
@@ -86,6 +100,7 @@ class AuthController extends AsyncNotifier<AuthUser?> {
     }
     try {
       final account = await signIn.authenticate();
+      unawaited(ref.read(readerAccountProvider.notifier).clearExpired());
       unawaited(_joinNewsletter(account.authentication.idToken));
       return null;
     } catch (e) {
@@ -127,6 +142,7 @@ class AuthController extends AsyncNotifier<AuthUser?> {
     try {
       await GoogleSignIn.instance.signOut();
     } catch (_) {}
+    await ref.read(appStoresProvider).settings.delete(_kUsedGoogle);
     _current = null;
     state = const AsyncData(null);
   }
