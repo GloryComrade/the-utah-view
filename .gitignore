@@ -71,3 +71,4 @@ app.*.map.json
 upload-keystore.jks
 
 .wrangler/
+node_modules/

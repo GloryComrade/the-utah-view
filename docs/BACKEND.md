@@ -126,8 +126,11 @@ and the parsers in
 
 ### POST /api/subscribe  /  POST /api/unsubscribe
 - **Body:** `{ "email": "…" }`.
-- **subscribe returns:** `{ "message": "Subscribed" }` or
-  `{ "message": "Already subscribed" }`.
+- **subscribe returns:** `{ "message": "Check your email", "confirm": true }`
+  (the address joins when its owner opens the emailed link) or
+  `{ "message": "Already subscribed" }`; `429` with `error` when one connection
+  asks too often. Accounts, sessions and password reset: `backend/README.md`
+  and the comments above each route in `backend/deploy/worker.js`.
 - **Observed (safely):** the **CORS preflight** `OPTIONS /api/subscribe` →
   200 with `access-control-allow-methods: GET, POST, PUT, DELETE, OPTIONS`.
   The actual POST was **not** exercised against production to avoid writing a
