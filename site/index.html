@@ -418,9 +418,10 @@ function renderFoot(){
   document.getElementById('subscribeFooter').innerHTML=h;
   var abl=document.getElementById('aboutLink');if(abl&&ss.about_url)abl.href=ss.about_url;if(abl&&ss.about_text)abl.textContent=ss.about_text;
 }
+function escH(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
 function renderList(stories,title,empty){
   document.querySelector('.ticker-bar').style.display='none';
-  var h='<div class="container"><div class="cat-page"><a class="cat-back" href="index.html">← Home</a><h1 class="cat-title">'+title+'</h1><p class="cat-count">'+stories.length+' article'+(stories.length!==1?'s':'')+'</p>';
+  var h='<div class="container"><div class="cat-page"><a class="cat-back" href="index.html">← Home</a><h1 class="cat-title">'+escH(title)+'</h1><p class="cat-count">'+stories.length+' article'+(stories.length!==1?'s':'')+'</p>';
   if(!stories.length)h+='<p style="color:var(--gray-400);font-size:15px">'+(empty||'No stories found.')+'</p>';
   stories.forEach(function(item){var id=item.id||item[0],s=item.id?item:item[1];var ds=s.date?new Date(s.date+'T00:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}):'';h+='<div class="cat-story"><div class="cat-region-tag">'+(s.region||'')+'</div><h2 class="cat-story-hl"><a href="article.html?id='+id+'">'+s.title+'</a></h2><p class="cat-story-sum">'+s.summary+'</p><p class="cat-story-meta">By <span>'+s.author+'</span>'+(ds?' · '+ds:'')+'</p></div>'});
   h+='</div></div>';document.getElementById('dynamicContent').innerHTML=h;
