@@ -21,10 +21,16 @@ class ReaderAccount {
     required this.email,
     required this.name,
     required this.token,
+    this.verified = true,
   });
 
   final String email;
   final String name;
+
+  /// False until the reader opens the confirmation link emailed at sign-up.
+  /// The account works meanwhile; it just isn't joined with stories saved
+  /// under the same address through Google or Apple.
+  final bool verified;
 
   /// Opaque session token from the Worker, sent as `Authorization: Bearer`.
   final String token;
@@ -33,6 +39,11 @@ class ReaderAccount {
 const _kToken = 'account_token';
 const _kEmail = 'account_email';
 const _kName = 'account_name';
+const _kUnverified = 'account_unverified';
+
+/// Email of a session the server stopped accepting, until the reader signs in
+/// again or dismisses it by signing in some other way.
+const _kExpiredEmail = 'account_expired_email';
 
 class ReaderAccountController extends Notifier<ReaderAccount?> {
   KeyValueStore get _settings => ref.read(appStoresProvider).settings;
@@ -46,6 +57,7 @@ class ReaderAccountController extends Notifier<ReaderAccount?> {
       email: _settings.read(_kEmail) ?? '',
       name: _settings.read(_kName) ?? '',
       token: token,
+      verified: _settings.read(_kUnverified) != 'true',
     );
   }
 
@@ -109,7 +121,15 @@ class ReaderAccountController extends Notifier<ReaderAccount?> {
       await _settings.write(_kToken, token);
       await _settings.write(_kEmail, email);
       await _settings.write(_kName, name);
-      state = ReaderAccount(email: email, name: name, token: token);
+      await clearExpired();
+      final verified = res?['verified'] != false;
+      await _writeVerified(verified);
+      state = ReaderAccount(
+        email: email,
+        name: name,
+        token: token,
+        verified: verified,
+      );
       return null;
     } on ApiException catch (e) {
       return switch (e.statusCode) {
@@ -121,12 +141,81 @@ class ReaderAccountController extends Notifier<ReaderAccount?> {
     }
   }
 
-  Future<void> logOut() async {
+  /// Asks for a password reset email. Returns null when the request was
+  /// accepted, else a reader-facing error message. The server answers the same
+  /// way whether or not the address has an account.
+  Future<String?> requestPasswordReset(String email) async {
+    try {
+      await _api.postAuthed('/api/account/forgot', {'email': email});
+      return null;
+    } on ApiException catch (e) {
+      return e.userMessage;
+    }
+  }
+
+  /// Emails the confirmation link again. Returns null when sent, else a
+  /// reader-facing error message.
+  Future<String?> resendConfirmation() async {
     final token = state?.token;
+    if (token == null) return 'You’re not signed in.';
+    try {
+      await _api.postAuthed('/api/account/verify/resend', const {}, token);
+      return null;
+    } on ApiException catch (e) {
+      if (e.statusCode == 401) await expire(token);
+      return e.userMessage;
+    }
+  }
+
+  /// Records whether the server considers [token]'s email confirmed.
+  Future<void> setVerified(String token, bool verified) async {
+    final account = state;
+    if (account == null ||
+        account.token != token ||
+        account.verified == verified) {
+      return;
+    }
+    await _writeVerified(verified);
+    state = ReaderAccount(
+      email: account.email,
+      name: account.name,
+      token: token,
+      verified: verified,
+    );
+  }
+
+  Future<void> _writeVerified(bool verified) => verified
+      ? _settings.delete(_kUnverified)
+      : _settings.write(_kUnverified, 'true');
+
+  /// Signs out locally because the server no longer accepts [token], and
+  /// remembers whose session it was so the app can ask them to sign in again.
+  /// Does nothing if the reader has signed in again since.
+  Future<void> expire(String token) async {
+    final account = state;
+    if (account == null || account.token != token) return;
+    await _settings.write(_kExpiredEmail, account.email);
+    ref.invalidate(expiredSignInProvider);
     state = null;
+    await _deleteSession();
+  }
+
+  Future<void> clearExpired() async {
+    await _settings.delete(_kExpiredEmail);
+    ref.invalidate(expiredSignInProvider);
+  }
+
+  Future<void> _deleteSession() async {
     await _settings.delete(_kToken);
     await _settings.delete(_kEmail);
     await _settings.delete(_kName);
+    await _settings.delete(_kUnverified);
+  }
+
+  Future<void> logOut() async {
+    final token = state?.token;
+    state = null;
+    await _deleteSession();
     if (token != null) {
       try {
         await _api.postAuthed('/api/account/logout', const {}, token);
@@ -142,6 +231,13 @@ final readerAccountProvider =
       ReaderAccountController.new,
     );
 
+/// The email whose sign-in expired on this phone, or null. Screens use it to
+/// ask the reader to sign in again.
+final expiredSignInProvider = Provider<String?>((ref) {
+  final email = ref.read(appStoresProvider).settings.read(_kExpiredEmail);
+  return email == null || email.isEmpty ? null : email;
+});
+
 /// Permanently deletes the signed-in reader's account and all server-side
 /// data tied to it (saved stories, newsletter subscription), then signs out
 /// locally. Returns null on success, or a reader-facing error message.
@@ -154,6 +250,10 @@ Future<String?> deleteReaderAccount(WidgetRef ref) async {
         .read(apiClientProvider)
         .postAuthed('/api/account/delete', const {}, token);
   } on ApiException catch (e) {
+    if (e.statusCode == 401) {
+      await ref.read(readerAccountProvider.notifier).expire(token);
+      return 'Your sign-in expired. Sign in again, then delete your account.';
+    }
     return e.userMessage;
   } on Object {
     return 'Couldn’t delete your account. Check your connection and try again.';
@@ -164,6 +264,11 @@ Future<String?> deleteReaderAccount(WidgetRef ref) async {
   if (ref.read(authControllerProvider).value != null) {
     await ref.read(authControllerProvider.notifier).signOut();
   }
+  // The account is gone, so its bookmarks on this phone belong to the reader.
+  await ref
+      .read(appStoresProvider)
+      .settings
+      .delete(SavedSync.previousAccountKey);
   return null;
 }
 
@@ -266,7 +371,14 @@ class SavedSync {
   bool _again = false;
   bool _running = false;
 
-  static String baseKey(String email) => 'saved_sync_base:$email';
+  /// The bookmarks both sides agreed on at the last sync. (Version 1.0.0 used
+  /// `saved_sync_base:`, which could also hold stories that never downloaded;
+  /// reading it would delete them from the account, so it is ignored.)
+  static String baseKey(String email) => 'saved_sync_agreed:$email';
+
+  /// The account that signed out of this phone last and the bookmarks that
+  /// came from it, so they don't end up in someone else's account.
+  static const previousAccountKey = 'saved_sync_previous_account';
 
   /// Runs a sync now, or once more after the one in progress.
   Future<void> schedule() {
@@ -299,12 +411,21 @@ class SavedSync {
     final api = _ref.read(apiClientProvider);
     final settings = _ref.read(appStoresProvider).settings;
     final saved = _ref.read(savedStoriesProvider.notifier);
+    bool sameReader() =>
+        _ref.read(savedSyncIdentityProvider)?.email == who.email;
     try {
       final res = asJsonMap(await api.getAuthed('/api/me/saved', who.token));
       final remote = <String>[
         for (final x in (res?['ids'] as List? ?? const <Object?>[]))
           if (coerceJsonString(x) case final id when id.isNotEmpty) id,
       ];
+      if (!sameReader()) return;
+      if (res?['verified'] case final bool verified) {
+        await _ref
+            .read(readerAccountProvider.notifier)
+            .setVerified(who.token, verified);
+      }
+      await _dropPreviousAccount(who.email);
       final rawBase = settings.read(baseKey(who.email));
       final base = rawBase == null
           ? null
@@ -317,6 +438,10 @@ class SavedSync {
       ];
       final merge = mergeSavedIds(local: local, remote: remote, base: base);
 
+      // Stories that couldn't be fetched (offline, or unpublished for now).
+      // They stay in the account and out of the agreed set; otherwise the
+      // next sync would take them for stories the reader removed here.
+      final missing = <String>{};
       _applyingRemote = true;
       try {
         for (final id in merge.toRemove) {
@@ -328,25 +453,77 @@ class SavedSync {
               await api.getJson('/api/stories/${Uri.encodeComponent(id)}'),
             );
             final detail = story == null ? null : StoryDetail.fromJson(story);
-            if (detail != null && detail.id.isNotEmpty) {
+            if (!sameReader()) return;
+            if (detail != null && detail.id == id) {
               await saved.save(detail);
+            } else {
+              missing.add(id);
             }
           } on Object {
-            // Keep the id on the server even if the story won't load now.
+            missing.add(id);
           }
         }
       } finally {
         _applyingRemote = false;
       }
 
+      // What the server holds now. It keeps at most 500 stories and answers
+      // with the ones it stored.
+      var stored = merge.ids.toSet();
       if (!const ListEquality<String>().equals(merge.ids, remote)) {
-        await api.putAuthed('/api/me/saved', {'ids': merge.ids}, who.token);
+        final put = asJsonMap(
+          await api.putAuthed('/api/me/saved', {'ids': merge.ids}, who.token),
+        );
+        if (put?['ids'] case final List<Object?> ids) {
+          stored = {for (final id in ids) coerceJsonString(id)};
+        }
       }
-      await settings.write(baseKey(who.email), jsonEncode(merge.ids));
+      if (!sameReader()) return;
+      final expected = {
+        for (final id in merge.ids)
+          if (!missing.contains(id)) id,
+      };
+      await settings.write(
+        baseKey(who.email),
+        jsonEncode(expected.intersection(stored).toList()),
+      );
+      // A bookmark the reader changed while this sync was applying the
+      // server's list didn't schedule a sync of its own.
+      final now = {for (final s in _ref.read(savedStoriesProvider)) s.story.id};
+      if (!const SetEquality<String>().equals(now, expected)) {
+        _again = true;
+      }
+    } on ApiException catch (e) {
+      // The session ended (they last 30 days). Say so instead of pretending
+      // to be signed in. Google tokens renew themselves.
+      if (e.statusCode == 401) {
+        await _ref.read(readerAccountProvider.notifier).expire(who.token);
+      }
     } on Object {
       // Best effort: offline or signed out mid-sync. Local bookmarks are
       // untouched and the next change or launch tries again.
     }
+  }
+
+  /// Takes a different reader's synced bookmarks off this phone. They are
+  /// still in that reader's account.
+  Future<void> _dropPreviousAccount(String email) async {
+    final settings = _ref.read(appStoresProvider).settings;
+    final raw = settings.read(previousAccountKey);
+    if (raw == null) return;
+    final previous = asJsonMap(jsonDecode(raw));
+    if (coerceJsonString(previous?['email']) != email) {
+      final saved = _ref.read(savedStoriesProvider.notifier);
+      _applyingRemote = true;
+      try {
+        for (final id in (previous?['ids'] as List? ?? const <Object?>[])) {
+          await saved.remove(coerceJsonString(id));
+        }
+      } finally {
+        _applyingRemote = false;
+      }
+    }
+    await settings.delete(previousAccountKey);
   }
 }
 
@@ -360,12 +537,18 @@ final savedSyncProvider = Provider<SavedSync>((ref) {
       // Signed out: the next sign-in starts from a plain union again, so
       // stories removed while signed out are never deleted from the account.
       if (previous != null) {
-        unawaited(
-          ref
-              .read(appStoresProvider)
-              .settings
-              .delete(SavedSync.baseKey(previous.email)),
-        );
+        final settings = ref.read(appStoresProvider).settings;
+        final key = SavedSync.baseKey(previous.email);
+        final agreed = settings.read(key);
+        if (agreed != null) {
+          unawaited(
+            settings.write(
+              SavedSync.previousAccountKey,
+              jsonEncode({'email': previous.email, 'ids': jsonDecode(agreed)}),
+            ),
+          );
+        }
+        unawaited(settings.delete(key));
       }
     } else if (next.email != previous?.email) {
       unawaited(sync.schedule());

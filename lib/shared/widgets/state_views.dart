@@ -171,6 +171,41 @@ class MessageView extends StatelessWidget {
   }
 }
 
+/// A [MessageView] that fills a screen body and scrolls when large text makes
+/// it taller than the screen.
+class ScrollableMessage extends StatelessWidget {
+  const ScrollableMessage({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: constraints.maxHeight),
+        child: MessageView(
+          icon: icon,
+          title: title,
+          message: message,
+          actionLabel: actionLabel,
+          onAction: onAction,
+        ),
+      ),
+    ),
+  );
+}
+
 /// Centers [child] and caps its width so lines stay readable on tablets.
 class ContentWidth extends StatelessWidget {
   const ContentWidth({

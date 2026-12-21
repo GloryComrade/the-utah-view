@@ -35,7 +35,12 @@ final appVersionProvider = FutureProvider<String?>((ref) async {
 });
 
 /// CMS pages that aren't meant for the About list.
-const _hiddenPageSlugs = {'home-page'};
+const _hiddenPageSlugs = {
+  'home-page',
+  // A nearly empty page and a single article; links to them still work.
+  'bi-monthly-news-letter',
+  'the-communist-weekly',
+};
 
 class MoreScreen extends ConsumerStatefulWidget {
   const MoreScreen({super.key});
@@ -323,10 +328,60 @@ Future<void> _confirmDeleteAccount(BuildContext context, WidgetRef ref) async {
   );
 }
 
+Future<void> _resendConfirmation(BuildContext context, WidgetRef ref) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final err = await ref
+      .read(readerAccountProvider.notifier)
+      .resendConfirmation();
+  messenger.showSnackBar(
+    SnackBar(content: Text(err ?? 'Check your email for the link.')),
+  );
+}
+
+/// Asks for the account's email and sends a reset link to it. The new password
+/// is chosen on the website page the link opens.
+Future<void> _showForgotPassword(
+  BuildContext context,
+  WidgetRef ref,
+  String initialEmail,
+) async {
+  final email = await showDialog<String>(
+    context: context,
+    builder: (context) => _EmailDialog(
+      title: 'Reset your password',
+      message: 'We’ll email you a link to choose a new password.',
+      action: 'Send link',
+      error: 'Enter the email you signed up with.',
+      initialEmail: initialEmail,
+    ),
+  );
+  if (email == null || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  final err = await ref
+      .read(readerAccountProvider.notifier)
+      .requestPasswordReset(email);
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(
+        err ??
+            'Check your inbox: if $email has an account, we’ve sent it a link '
+                'to reset the password.',
+      ),
+    ),
+  );
+}
+
 Future<void> _showUnsubscribe(BuildContext context, WidgetRef ref) async {
   final email = await showDialog<String>(
     context: context,
-    builder: (context) => const _UnsubscribeDialog(),
+    builder: (context) => const _EmailDialog(
+      title: 'Unsubscribe',
+      message:
+          'We’ll email this address a link to confirm, then stop sending '
+          'the monthly briefing:',
+      action: 'Unsubscribe',
+      error: 'Enter the email you subscribed with.',
+    ),
   );
   if (email == null || !context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
@@ -346,15 +401,30 @@ Future<void> _showUnsubscribe(BuildContext context, WidgetRef ref) async {
   }
 }
 
-class _UnsubscribeDialog extends StatefulWidget {
-  const _UnsubscribeDialog();
+/// Asks for an email address and returns it.
+class _EmailDialog extends StatefulWidget {
+  const _EmailDialog({
+    required this.title,
+    required this.message,
+    required this.action,
+    required this.error,
+    this.initialEmail = '',
+  });
+
+  final String title;
+  final String message;
+  final String action;
+
+  /// Shown when the address doesn't look like one.
+  final String error;
+  final String initialEmail;
 
   @override
-  State<_UnsubscribeDialog> createState() => _UnsubscribeDialogState();
+  State<_EmailDialog> createState() => _EmailDialogState();
 }
 
-class _UnsubscribeDialogState extends State<_UnsubscribeDialog> {
-  final _email = TextEditingController();
+class _EmailDialogState extends State<_EmailDialog> {
+  late final _email = TextEditingController(text: widget.initialEmail);
   String? _error;
 
   @override
@@ -366,7 +436,7 @@ class _UnsubscribeDialogState extends State<_UnsubscribeDialog> {
   void _submit() {
     final value = _email.text.trim();
     if (!isPlausibleEmail(value)) {
-      setState(() => _error = 'Enter the email you subscribed with.');
+      setState(() => _error = widget.error);
       return;
     }
     Navigator.of(context).pop(value);
@@ -375,15 +445,13 @@ class _UnsubscribeDialogState extends State<_UnsubscribeDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Unsubscribe'),
+      scrollable: true,
+      title: Text(widget.title),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'We’ll email this address a link to confirm, then stop sending '
-            'the monthly briefing:',
-          ),
+          Text(widget.message),
           const SizedBox(height: 14),
           TextField(
             controller: _email,
@@ -404,7 +472,7 @@ class _UnsubscribeDialogState extends State<_UnsubscribeDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        TextButton(onPressed: _submit, child: const Text('Unsubscribe')),
+        TextButton(onPressed: _submit, child: Text(widget.action)),
       ],
     );
   }
@@ -428,6 +496,12 @@ class _SignInSectionState extends ConsumerState<_SignInSection> {
   bool _signup = false;
   bool _busy = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _email.text = ref.read(expiredSignInProvider) ?? '';
+  }
 
   @override
   void dispose() {
@@ -488,6 +562,10 @@ class _SignInSectionState extends ConsumerState<_SignInSection> {
 
   @override
   Widget build(BuildContext context) {
+    final expired = ref.watch(expiredSignInProvider);
+    ref.listen(expiredSignInProvider, (_, next) {
+      if (next != null && _email.text.isEmpty) _email.text = next;
+    });
     final reader = ref.watch(readerAccountProvider);
     final google = ref.watch(authControllerProvider).value;
     final gutter = context.gutter;
@@ -496,6 +574,16 @@ class _SignInSectionState extends ConsumerState<_SignInSection> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (reader != null && !reader.verified)
+            NavRow(
+              title: 'Confirm your email',
+              subtitle:
+                  'Tap the link we sent to ${reader.email}. '
+                  'Tap here to send it again.',
+              serif: false,
+              icon: Icons.mark_email_unread_outlined,
+              onTap: () => _resendConfirmation(context, ref),
+            ),
           NavRow(
             title: 'Sign out',
             subtitle: reader?.email ?? google!.email,
@@ -526,6 +614,18 @@ class _SignInSectionState extends ConsumerState<_SignInSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (expired != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  'Your sign-in expired. Sign in again to keep your saved '
+                  'stories in sync. They’re still on this device.',
+                  style: context.news.summary,
+                ),
+              ),
+            ),
           if (_signup) _field(_name, 'Name', TextInputType.name),
           _field(_email, 'Email', TextInputType.emailAddress),
           _field(
@@ -566,6 +666,13 @@ class _SignInSectionState extends ConsumerState<_SignInSection> {
                   : 'New here? Create an account',
             ),
           ),
+          if (!_signup)
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => _showForgotPassword(context, ref, _email.text.trim()),
+              child: const Text('Forgot your password?'),
+            ),
           const SizedBox(height: 4),
           if (_offerApple) ...[
             SignInWithAppleButton(

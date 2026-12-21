@@ -57,9 +57,13 @@ news,politics,world,global,foreign policy,analysis,magazine,opinion,elections,Sa
 - **Marketing URL:** https://theutahview.com
 - **Privacy Policy URL:** https://theutahview.com/privacy.html
 
-### What's New (version 1.0.0)
+### What's New (version 1.0.1)
 ```
-The first release of The Utah View for iPhone and iPad.
+• Saved stories stay in sync reliably across your devices.
+• Forgot your password? Reset it from the More tab.
+• Listen keeps playing with the ring switch off and the screen locked.
+• The front page refreshes when you come back to the app.
+• Fixes for large text and notifications.
 ```
 
 ### Copyright
@@ -95,7 +99,7 @@ News content covering war and political violence, reported factually:
   `review@theutahview.com` (or similar) with a password and enter it here.
 - **Notes:**
   ```
-  Reader app for The Utah View, a monthly global-politics publication. No account is required to read. An optional account (email/password, Sign in with Apple, or Google) syncs saved stories across devices and can be deleted in the app under More > Delete account. Notifications announce new stories. The app has no ads, no tracking, and no in-app purchases.
+  Reader app for The Utah View, a monthly global-politics publication. No account is required to read. An optional account (email/password, Sign in with Apple, or Google) syncs saved stories across devices and can be deleted in the app under More > Delete account. Notifications announce new stories. Background audio is used only by the Listen button, which reads an article aloud and keeps going when the screen locks. The app has no ads, no tracking, and no in-app purchases.
   ```
 - **Contact:** Ryan Cheng, theutahview@gmail.com, plus a phone number.
 

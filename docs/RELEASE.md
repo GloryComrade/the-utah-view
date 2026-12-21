@@ -2,9 +2,10 @@
 
 ## What's in this build (2026 red/white redesign)
 
-Current status: **web is live** on Cloudflare Pages; the iOS build is **installed
-on the iPhone 15 Pro** (dev-signed). Not yet submitted to either store.
-`version: 1.0.0+1` — **bump the build number before any store upload**. Full
+Current status: **web is live** on Cloudflare Pages; the iOS build is **live
+on the App Store** as 1.0.0. Android is in Play's internal testing.
+`version: 1.0.1+2` (1.0.0 is live on the App Store) — **bump the build number
+before any store upload**. Full
 detail + resume notes: **`docs/SESSION-HANDOFF.md`**; design tokens: `CLAUDE.md`.
 
 What changed (store "What's new" / review context):
@@ -20,8 +21,8 @@ What changed (store "What's new" / review context):
 
 **Store answers are unchanged by TTS:** `flutter_tts` uses the OS speech engine
 (`AVSpeechSynthesizer` / Android TextToSpeech) and needs **no new permission** and
-collects **no data** — the "email only, no tracking" privacy declarations below
-still hold. It does not support Swift Package Manager, so iOS keeps using
+collects **no data** — it adds nothing to the privacy
+declarations below. It does not support Swift Package Manager, so iOS keeps using
 **CocoaPods** (already covered in Machine setup).
 
 ## 1. Machine setup
@@ -65,7 +66,7 @@ flutter run -d emulator
 
 ## 3. Versioning
 
-`pubspec.yaml` → `version: 1.0.0+1` (name + build number). Bump the build
+`pubspec.yaml` → `version: 1.0.1+2` (name + build number). Bump the build
 number for every upload to either store.
 
 ## 4. App Store (iOS)
@@ -90,14 +91,11 @@ D-U-N-S number); an individual enrollment shows your personal name.
      new-story notifications (the app still runs).
 2. **Signing.** `open ios/Runner.xcworkspace` → Runner target → Signing &
    Capabilities → choose your paid Team (automatic signing).
-   `ios/Runner/Runner.entitlements` is kept empty so a free "Personal Team"
-   can still install dev builds. For an App Store build, swap in the store
-   entitlements (push + universal links) first, and don't commit the swap:
-   ```sh
-   cp ios/Runner/Runner.appstore.entitlements ios/Runner/Runner.entitlements
-   flutter build ipa --release
-   git checkout ios/Runner/Runner.entitlements
-   ```
+   Debug and Profile builds use `ios/Runner/Runner.entitlements`, kept empty so
+   a free "Personal Team" can still install dev builds. Release builds use
+   `ios/Runner/Runner.appstore.entitlements` (push, universal links, Sign in
+   with Apple) automatically, so nothing needs swapping, but
+   `flutter run --release` then needs the paid team.
    The app supports iOS 15 and later (the Runner target used to say 27.0,
    which would have hidden it from anyone not on iOS 27).
 3. **App Store Connect → New App:** name "The Utah View", bundle id
@@ -239,4 +237,13 @@ flutter build appbundle --release
 
 Then on real devices: cold start offline (airplane mode) after one online
 launch, pull to refresh, open a website link to an article, save a story and
-read it offline, try 200% text size, and check dark mode.
+read it offline, try 200% text size, and check dark mode. Also:
+- **Listen** keeps playing with the iPhone's ring switch off and the screen
+  locked.
+- **Notifications:** the question appears after closing the first story, not at
+  launch. Allow it, then send a test message from Firebase to the topic and
+  check it arrives with the app closed and open.
+- **Android:** a fresh install opens with no Google account sheet. Signing in
+  with Google survives a restart.
+- **Forgot your password?** sends an email, and its link sets a new password.
+  (Needs the Worker with `/api/account/forgot` live first.)

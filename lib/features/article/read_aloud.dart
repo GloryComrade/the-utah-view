@@ -29,6 +29,16 @@ class ReadAloudController extends Notifier<PlaybackState> {
     if (existing != null) return existing;
     final tts = FlutterTts();
     await tts.setLanguage('en-US');
+    if (defaultTargetPlatform == TargetPlatform.iOS && !kIsWeb) {
+      // Spoken articles are what the reader asked to hear, so they play with
+      // the ring switch off and with the screen locked (see UIBackgroundModes
+      // in Info.plist), like a podcast.
+      await tts.setIosAudioCategory(
+        IosTextToSpeechAudioCategory.playback,
+        const [],
+        IosTextToSpeechAudioMode.spokenAudio,
+      );
+    }
     // Mobile completion handlers only fire once the whole utterance finishes
     // when this is set; it's a no-op on web.
     await tts.awaitSpeakCompletion(true);

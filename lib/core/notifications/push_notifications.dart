@@ -140,13 +140,35 @@ class FirebasePushNotifications implements PushNotifications {
     } on Object {
       // No tap handling on this platform.
     }
-    await requestPermission();
     try {
-      await messaging.subscribeToTopic(newStoryTopic);
+      // iPhone hides alerts that arrive while the app is open unless told not
+      // to.
+      await messaging.setForegroundNotificationPresentationOptions(
+        alert: true,
+        sound: true,
+      );
+      final status = await messaging.getNotificationSettings();
+      if (_allowed(status)) await _subscribe(messaging);
     } on Object {
       // Not subscribed this launch; the next launch tries again.
     }
   }
+
+  static bool _allowed(NotificationSettings s) =>
+      s.authorizationStatus == AuthorizationStatus.authorized ||
+      s.authorizationStatus == AuthorizationStatus.provisional;
+
+  /// Registers this phone with Firebase and joins the new-story topic. Only
+  /// called once notifications are allowed: automatic registration is off in
+  /// Info.plist and AndroidManifest.xml, so readers who say no are never
+  /// given a notification ID, as the privacy policy promises.
+  Future<void> _subscribe(FirebaseMessaging messaging) async {
+    await messaging.setAutoInitEnabled(true);
+    await messaging.subscribeToTopic(newStoryTopic);
+  }
+
+  /// Whether this run of the app has asked already.
+  bool _asked = false;
 
   /// A tap that arrived before the app was listening (the notification that
   /// launched it), handed to the first listener.
@@ -165,9 +187,15 @@ class FirebasePushNotifications implements PushNotifications {
   @override
   Future<bool> requestPermission() async {
     try {
-      final s = await FirebaseMessaging.instance.requestPermission();
-      return s.authorizationStatus == AuthorizationStatus.authorized ||
-          s.authorizationStatus == AuthorizationStatus.provisional;
+      final messaging = FirebaseMessaging.instance;
+      final before = await messaging.getNotificationSettings();
+      if (_allowed(before)) return true; // Subscribed at launch.
+      // Android would ask a second time; once is enough.
+      if (_asked) return false;
+      _asked = true;
+      if (!_allowed(await messaging.requestPermission())) return false;
+      await _subscribe(messaging);
+      return true;
     } on Object {
       return false;
     }

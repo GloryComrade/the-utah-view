@@ -23,6 +23,9 @@ class StoryDetailNotifier extends CachedEndpointNotifier<StoryDetail> {
       ref.read(savedStoriesProvider.notifier).detail(id);
 
   @override
+  bool get removedWhenNotFound => true;
+
+  @override
   void onFetched(StoryDetail value) {
     unawaited(ref.read(savedStoriesProvider.notifier).updateIfSaved(value));
   }
