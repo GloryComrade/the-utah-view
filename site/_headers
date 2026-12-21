@@ -1,2 +1,5 @@
 /*
   Cache-Control: no-store, must-revalidate
+
+/.well-known/apple-app-site-association
+  Content-Type: application/json
