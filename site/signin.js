@@ -14,8 +14,9 @@
     if (document.getElementById('si-css')) return;
     var st = document.createElement('style'); st.id = 'si-css'; st.textContent = css; document.head.appendChild(st);
   }
+  var back = null;
   window.utvCloseSignIn = function () {
-    var ov = document.getElementById('si-ov'); if (ov) ov.remove();
+    var ov = document.getElementById('si-ov'); if (ov) { ov.remove(); if (back && back.focus && document.contains(back)) back.focus(); }
     document.removeEventListener('keydown', onKey);
   };
   function onKey(e) { if (e.key === 'Escape') window.utvCloseSignIn(); }
@@ -24,7 +25,7 @@
       if (window.toast) toast('Sign-in is still loading. Try again in a moment.');
       return;
     }
-    ensureCss(); window.utvCloseSignIn();
+    ensureCss(); window.utvCloseSignIn(); back = document.activeElement;
     var ov = document.createElement('div'); ov.className = 'si-ov'; ov.id = 'si-ov';
     ov.innerHTML = '<div class="si-box" role="dialog" aria-modal="true" aria-labelledby="si-h"><h2 id="si-h">Sign in</h2>' +
       '<p>Use your Google account to save stories and pick up where you left off in the app.</p>' +
@@ -37,6 +38,7 @@
     document.addEventListener('keydown', onKey);
     var dark = document.documentElement.getAttribute('data-theme') === 'dark';
     google.accounts.id.renderButton(document.getElementById('si-btn'), { type: 'standard', theme: dark ? 'filled_black' : 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', width: 280 });
+    ov.querySelector('.si-x').focus();
   };
   // After a reader's Google sign-in: join the newsletter (once per address,
   // as the dialog says), then confirm the sign-in in a toast.

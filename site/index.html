@@ -4,15 +4,24 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>The Utah View | Global Politics Monthly</title>
+<meta name="description" content="The Utah View is a monthly publication on global politics, from Salt Lake City. Independent analysis of every region, every month.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="The Utah View">
+<meta property="og:title" content="The Utah View">
+<meta property="og:description" content="Independent analysis of global politics, every region, every month.">
+<meta property="og:url" content="https://theutahview.com/">
+<meta property="og:image" content="https://theutahview.com/share.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script>(function(){var t;try{t=localStorage.getItem('utv_theme')}catch(e){}if(t!=='light'&&t!=='dark')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t)})()</script>
 <link rel="preload" href="/fonts/playfair-display-black-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/theme.css">
+<script src="/safe-html.js"></script>
 <style>
 :root {
   --red: #C4352A; --red-dark: #9E2A22; --red-light: #E8D5D3; --black: #121212;
-  --gray-900: #1a1a1a; --gray-700: #333; --gray-500: #666; --gray-400: #888;
+  --gray-900: #1a1a1a; --gray-700: #333; --gray-500: #666; --gray-400: #6f6f6f;
   --gray-300: #aaa; --gray-200: #d4d4d4; --gray-100: #eee; --gray-50: #f7f7f7; --white: #fff;
   --serif: 'Georgia','Times New Roman','Times',serif;
   --sans: 'Helvetica Neue','Arial',sans-serif;
@@ -74,7 +83,10 @@ body { font-family:var(--serif); color:var(--black); background:var(--white); -w
 @keyframes brief-fade { from { opacity:0; } to { opacity:1; } }
 @keyframes brief-rise { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:none; } }
 @media (max-width:600px) { .brief-overlay { align-items:flex-end; padding:0; } .brief-panel { max-width:none; max-height:80vh; border-radius:12px 12px 0 0; border-top:none; } .brief-head { border-radius:12px 12px 0 0; } }
-@media (prefers-reduced-motion: reduce) { .brief-overlay, .brief-panel { animation:none; } }
+@media (prefers-reduced-motion: reduce) { .brief-overlay, .brief-panel { animation:none; } .ticker-text { animation:none; overflow:hidden; text-overflow:ellipsis; padding-right:80px; } }
+@media (max-width:600px) { .main-nav { flex-wrap:nowrap; justify-content:flex-start; gap:20px; overflow-x:auto; scrollbar-width:none; } .main-nav::-webkit-scrollbar { display:none; } .main-nav a { white-space:nowrap; } .main-nav::after { content:''; position:sticky; right:0; flex:0 0 40px; background:linear-gradient(90deg,transparent,var(--white)); pointer-events:none; } }
+/* Phones: the date gives its space to the links, so the bar stays one line. */
+@media (max-width:480px) { .top-bar-date { display:none; } .top-bar { justify-content:flex-end; } .top-bar .g-btn { white-space:nowrap; } }
 .sk { background: var(--gray-100); border-radius: 2px; animation: skPulse 1.4s ease-in-out infinite; }
 .sk-line { height: 12px; margin-bottom: 10px; }
 @keyframes skPulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
@@ -241,6 +253,7 @@ body { font-family:var(--serif); color:var(--black); background:var(--white); -w
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
+<a class="skip" href="#dynamicContent">Skip to the stories</a>
 <div class="container">
   <div class="top-bar">
     <span class="top-bar-date" id="todayDate"></span>
@@ -252,10 +265,10 @@ body { font-family:var(--serif); color:var(--black); background:var(--white); -w
         <svg class="g-icon" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
         Sign in
       </button>
-      <div class="user-pill" id="userPill" onclick="toggleDrop()">
-        <div class="user-avatar" id="uAvatar"></div>
+      <div class="user-pill" id="userPill">
+        <button type="button" class="user-btn" id="userBtn" aria-haspopup="true" aria-expanded="false" aria-controls="uDrop" onclick="utvMenu()"><span class="user-avatar" id="uAvatar" aria-hidden="true"></span>
         <span class="user-name" id="uName"></span>
-        <svg width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1L5 5L9 1" stroke="#888" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <svg aria-hidden="true" width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1L5 5L9 1" stroke="#888" stroke-width="1.5" stroke-linecap="round"/></svg></button>
         <div class="user-drop" id="uDrop">
           <div class="user-drop-email" id="uEmail"></div>
           <a href="editor.html" id="editorLink" style="display:none">Editor Dashboard</a>
@@ -269,14 +282,14 @@ body { font-family:var(--serif); color:var(--black); background:var(--white); -w
 <div class="container">
   <div class="masthead">
     <div class="masthead-logo-row">
-      <svg width="44" height="44" viewBox="0 0 100 100" fill="none"><path fill="#FFFFFF" d="M4 4.36 L4 85.34 L38.34 85.34 L38.34 95.59 L95.95 95.59 L95.95 38.39 L85.6 38.39 L85.6 4.36 Z"/><path fill="#B53816" fill-rule="evenodd" d="M62.58 51.41 L62.58 53.56 L65.09 53.56 L65.09 72.37 L67.71 72.37 L67.71 53.56 L70.22 53.56 L70.22 51.41 Z M53.66 51.41 L53.66 70.73 L55.3 72.37 L59.76 72.37 L61.4 70.73 L61.4 51.41 L58.79 51.41 L58.79 69.6 L58.23 70.17 L56.84 70.17 L56.28 69.6 L56.28 51.41 Z M27.37 27.58 L27.37 85.34 L38.34 85.34 L38.34 95.59 L95.95 95.59 L95.95 38.39 L85.6 38.39 L85.6 27.58 Z M38.34 38.39 L85.6 38.39 L85.6 85.34 L38.34 85.34 Z M4 85.34 L16.1 85.34 L16.1 16.35 L85.6 16.35 L85.6 4.36 L4 4.36 Z"/></svg>
+      <svg aria-hidden="true" width="44" height="44" viewBox="0 0 100 100" fill="none"><path fill="#FFFFFF" d="M4 4.36 L4 85.34 L38.34 85.34 L38.34 95.59 L95.95 95.59 L95.95 38.39 L85.6 38.39 L85.6 4.36 Z"/><path fill="#B53816" fill-rule="evenodd" d="M62.58 51.41 L62.58 53.56 L65.09 53.56 L65.09 72.37 L67.71 72.37 L67.71 53.56 L70.22 53.56 L70.22 51.41 Z M53.66 51.41 L53.66 70.73 L55.3 72.37 L59.76 72.37 L61.4 70.73 L61.4 51.41 L58.79 51.41 L58.79 69.6 L58.23 70.17 L56.84 70.17 L56.28 69.6 L56.28 51.41 Z M27.37 27.58 L27.37 85.34 L38.34 85.34 L38.34 95.59 L95.95 95.59 L95.95 38.39 L85.6 38.39 L85.6 27.58 Z M38.34 38.39 L85.6 38.39 L85.6 85.34 L38.34 85.34 Z M4 85.34 L16.1 85.34 L16.1 16.35 L85.6 16.35 L85.6 4.36 L4 4.36 Z"/></svg>
       <span class="masthead-title">The Utah View</span>
     </div>
     <div class="masthead-tagline">Every region &middot; Every month</div>
   </div>
 </div>
 <div class="container">
-  <nav class="main-nav" id="mainNav">
+  <nav class="main-nav" id="mainNav" aria-label="Sections">
     <a href="?cat=The Americas">The Americas</a><a href="?cat=Europe">Europe</a><a href="?cat=Asia-Pacific">Asia-Pacific</a><a href="?cat=Middle East">Middle East</a><a href="?cat=Africa">Africa</a><a href="?cat=Analysis">Analysis</a><a href="?cat=Opinion">Opinion</a><a href="?cat=Data">Data</a>
   </nav>
 </div>
@@ -296,9 +309,9 @@ body { font-family:var(--serif); color:var(--black); background:var(--white); -w
     <ul class="brief-list" id="briefList"></ul>
   </div>
 </div>
-<div id="dynamicContent"><div class="container sk-wrap" aria-busy="true" aria-label="Loading stories"><div class="hero-section"><hr class="rule-thick"><div style="height:18px"></div><div class="hero-grid"><div class="hero-left"><div class="sk sk-line" style="width:30%;height:10px;margin-bottom:14px"></div><div class="sk sk-line" style="width:100%;height:28px"></div><div class="sk sk-line" style="width:85%;height:28px"></div><div class="sk sk-line" style="width:60%;height:28px;margin-bottom:16px"></div><div class="sk sk-line" style="width:100%;height:13px"></div><div class="sk sk-line" style="width:92%;height:13px"></div><div class="sk sk-line" style="width:70%;height:13px"></div><div class="sk sk-line" style="width:40%;height:10px;margin-top:8px"></div></div><div class="hero-center"><div class="sk" style="width:100%;aspect-ratio:16/10;margin-bottom:14px"></div><div class="sk sk-line" style="width:95%;height:20px"></div><div class="sk sk-line" style="width:70%;height:20px;margin-bottom:12px"></div><div class="sk sk-line" style="width:100%;height:12px"></div><div class="sk sk-line" style="width:85%;height:12px"></div></div><div class="hero-right"><div class="sk sk-line" style="width:40%;height:10px;margin-bottom:14px"></div><div class="sk sk-line" style="width:90%;height:18px"></div><div class="sk sk-line" style="width:65%;height:18px;margin-bottom:12px"></div><div class="sk sk-line" style="width:100%;height:11px"></div><div class="sk sk-line" style="width:80%;height:11px"></div><div class="sk sk-line" style="width:35%;height:9px;margin-bottom:22px"></div><div class="sk sk-line" style="width:90%;height:18px"></div><div class="sk sk-line" style="width:65%;height:18px;margin-bottom:12px"></div><div class="sk sk-line" style="width:100%;height:11px"></div><div class="sk sk-line" style="width:80%;height:11px"></div><div class="sk sk-line" style="width:35%;height:9px;margin-bottom:22px"></div><div class="sk sk-line" style="width:90%;height:18px"></div><div class="sk sk-line" style="width:65%;height:18px;margin-bottom:12px"></div><div class="sk sk-line" style="width:100%;height:11px"></div><div class="sk sk-line" style="width:80%;height:11px"></div><div class="sk sk-line" style="width:35%;height:9px;margin-bottom:22px"></div></div></div></div></div></div>
-<div id="subscribeFooter"></div>
-<div class="toast" id="toast"></div>
+<main id="dynamicContent" tabindex="-1"><div class="container sk-wrap" aria-busy="true" aria-label="Loading stories"><div class="hero-section"><hr class="rule-thick"><div style="height:18px"></div><div class="hero-grid"><div class="hero-left"><div class="sk sk-line" style="width:30%;height:10px;margin-bottom:14px"></div><div class="sk sk-line" style="width:100%;height:28px"></div><div class="sk sk-line" style="width:85%;height:28px"></div><div class="sk sk-line" style="width:60%;height:28px;margin-bottom:16px"></div><div class="sk sk-line" style="width:100%;height:13px"></div><div class="sk sk-line" style="width:92%;height:13px"></div><div class="sk sk-line" style="width:70%;height:13px"></div><div class="sk sk-line" style="width:40%;height:10px;margin-top:8px"></div></div><div class="hero-center"><div class="sk" style="width:100%;aspect-ratio:16/10;margin-bottom:14px"></div><div class="sk sk-line" style="width:95%;height:20px"></div><div class="sk sk-line" style="width:70%;height:20px;margin-bottom:12px"></div><div class="sk sk-line" style="width:100%;height:12px"></div><div class="sk sk-line" style="width:85%;height:12px"></div></div><div class="hero-right"><div class="sk sk-line" style="width:40%;height:10px;margin-bottom:14px"></div><div class="sk sk-line" style="width:90%;height:18px"></div><div class="sk sk-line" style="width:65%;height:18px;margin-bottom:12px"></div><div class="sk sk-line" style="width:100%;height:11px"></div><div class="sk sk-line" style="width:80%;height:11px"></div><div class="sk sk-line" style="width:35%;height:9px;margin-bottom:22px"></div><div class="sk sk-line" style="width:90%;height:18px"></div><div class="sk sk-line" style="width:65%;height:18px;margin-bottom:12px"></div><div class="sk sk-line" style="width:100%;height:11px"></div><div class="sk sk-line" style="width:80%;height:11px"></div><div class="sk sk-line" style="width:35%;height:9px;margin-bottom:22px"></div><div class="sk sk-line" style="width:90%;height:18px"></div><div class="sk sk-line" style="width:65%;height:18px;margin-bottom:12px"></div><div class="sk sk-line" style="width:100%;height:11px"></div><div class="sk sk-line" style="width:80%;height:11px"></div><div class="sk sk-line" style="width:35%;height:9px;margin-bottom:22px"></div></div></div></div></div></main>
+<div id="subscribeFooter" role="contentinfo"></div>
+<div class="toast" id="toast" role="status"></div>
 <script src="/site-defaults.js"></script>
 <script>
 var API = 'https://api.theutahview.com';
@@ -310,16 +323,16 @@ function signIn() {
   google.accounts.id.initialize({ client_id: GCID, callback: function(r) {
     utvCloseSignIn();
     localStorage.setItem('utv_token', r.credential);
-    var p = JSON.parse(atob(r.credential.split('.')[1]));
-    var u = { email: p.email.toLowerCase(), name: p.name, initial: p.name.charAt(0).toUpperCase() };
+    var p = utvJwt(r.credential);
+    var u = { email: p.email.toLowerCase(), name: p.name || p.email, initial: (p.name || p.email).charAt(0).toUpperCase() };
     localStorage.setItem('utv_user', JSON.stringify(u));
     fetch(API+'/api/me',{headers:{'Authorization':'Bearer '+r.credential}}).then(function(x){return x.json()}).then(function(d){if(d.role){u.role=d.role;localStorage.setItem('utv_user',JSON.stringify(u))}updateAuth()}).catch(function(){updateAuth()});
     utvAfterSignIn(r.credential, p.email);
+    utvSavedSignIn(u.email, function (ch) { if (ch && vs) go(); });
   }});
   utvShowSignIn();
 }
-function signOut() { localStorage.removeItem('utv_user'); localStorage.removeItem('utv_token'); updateAuth(); toast('Signed out'); }
-function toggleDrop() { event.stopPropagation(); document.getElementById('uDrop').classList.toggle('open'); }
+function signOut() { utvSavedSignOut(getUser()); localStorage.removeItem('utv_user'); localStorage.removeItem('utv_token'); updateAuth(); if (vs) go(); toast('Signed out'); }
 function updateAuth() {
   var u = getUser();
   document.getElementById('signInBtn').style.display = u ? 'none' : 'inline-flex';
@@ -327,14 +340,13 @@ function updateAuth() {
   if (u) { pill.classList.add('active'); document.getElementById('uAvatar').textContent=u.initial; document.getElementById('uName').textContent=u.name; document.getElementById('uEmail').textContent=u.email; document.getElementById('editorLink').style.display=(u.role==='admin'||u.role==='editor')?'block':'none'; }
   else { pill.classList.remove('active'); }
 }
-document.addEventListener('click',function(e){if(!e.target.closest('.user-pill')){var d=document.getElementById('uDrop');if(d)d.classList.remove('open')}});
 function handleSubscribe(e) {
   e.preventDefault(); var inp=document.getElementById('subEmail'),btn=document.querySelector('.sub-btn'),msg=document.getElementById('subSuccess'),em=inp.value.trim(); if(!em) return false;
   function say(t,err){msg.textContent=t;msg.classList.toggle('err',!!err);msg.classList.add('show')}
   btn.disabled=true;btn.textContent='Subscribing…';msg.classList.remove('show');
-  fetch(API+'/api/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:em})}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){return {ok:r.ok,d:d}})}).then(function(x){
-    if(x.ok){say(x.d.message==='Already subscribed'?"You're already subscribed!":'Welcome aboard. Your first briefing arrives next month.');inp.value='';}
-    else say(x.d.error==='Invalid email'?'That email address doesn\u2019t look right. Please check it and try again.':'Sorry, we couldn\u2019t sign you up just now. Please try again in a moment.',true);
+  fetch(API+'/api/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:em})}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){return {ok:r.ok,st:r.status,d:d}})}).then(function(x){
+    if(x.ok){say(x.d.message==='Already subscribed'?"You're already subscribed!":x.d.confirm?'Check your email. Open the link we sent you to finish signing up.':'Welcome aboard. Your first briefing arrives next month.');inp.value='';}
+    else say(x.d.error==='Invalid email'?'That email address doesn\u2019t look right. Please check it and try again.':x.st===429&&x.d.error?x.d.error:'Sorry, we couldn\u2019t sign you up just now. Please try again in a moment.',true);
   }).catch(function(){say(navigator.onLine===false?'You seem to be offline. Check your connection and try again.':'Sorry, we couldn\u2019t sign you up just now. Please try again in a moment.',true)}).then(function(){btn.disabled=false;btn.textContent='Subscribe'});
   return false;
 }
@@ -369,14 +381,16 @@ function renderHome(){
   var HID=L.hidden_sections||[],LBL=L.section_labels||{};
   function hid(id){return HID.indexOf(id)>=0}
   function lbl(id,def){var v=String(LBL[id]||'').trim();return v?v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'):def}
-  var lead=S[L.hero_lead],sec=S[L.hero_secondary],ctr=S[L.hero_center];
+  var leadId=L.hero_lead,lead=S[leadId],sec=S[L.hero_secondary],ctr=S[L.hero_center];
+  // If the lead was unpublished, the second story moves up so the page keeps its headline.
+  if(!lead&&sec){leadId=L.hero_secondary;lead=sec;sec=null}
   if(!hid('hero')){
   h+='<div class="container"><div class="hero-section"><hr class="rule-thick"><div style="height:18px"></div><div class="hero-grid"><div class="hero-left"><p class="section-tag">Lead Analysis</p>';
-  if(lead){h+='<h1 class="hero-headline"><a href="article.html?id='+L.hero_lead+'">'+lead.title+'</a></h1><p class="hero-summary">'+lead.summary+'</p><p class="hero-byline">By <span>'+lead.author+'</span>'+(lead.read_time?' · '+lead.read_time+' read':'')+'</p>'}
+  if(lead){h+='<h1 class="hero-headline"><a href="article.html?id='+leadId+'">'+lead.title+'</a></h1><p class="hero-summary">'+lead.summary+'</p><p class="hero-byline">By <span>'+lead.author+'</span>'+(lead.read_time?' · '+lead.read_time+' read':'')+'</p>'}
   if(sec){h+='<hr class="rule" style="margin-bottom:18px">'+rt(L.hero_secondary,sec)}
   h+='</div><div class="hero-center">';
   var ea=function(x){return String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')};
-  if(L.hero_image){h+='<img class="hero-img-real" src="'+L.hero_image+'" alt="'+ea(L.hero_image_alt||'')+'">'}else{h+='<div class="hero-img"></div>'}
+  if(L.hero_image){h+='<img class="hero-img-real" src="'+ea(/^(https?:)?\/|^[^:]*$/i.test(L.hero_image)?L.hero_image:'')+'" alt="'+ea(L.hero_image_alt||'')+'">'}else{h+='<div class="hero-img"></div>'}
   if(L.hero_center_caption)h+='<p class="hero-caption">'+ea(L.hero_center_caption)+'</p>';if(ctr)h+=rt(L.hero_center,ctr);
   h+='</div><div class="hero-right"><p class="section-tag-gray">From This Issue</p>';
   if(L.hero_right){L.hero_right.forEach(function(id,i){if(i>0)h+='<hr class="rule" style="margin:14px 0">';h+=rt(id,S[id])})}
@@ -401,7 +415,7 @@ function renderHome(){
   var ft=hid('featured')?[]:(L.featured||[]),ul=hid('utahLens')?[]:(L.sidebar_utah||[]),db=hid('dataBrief')?[]:(L.sidebar_data||[]);
   if(ft.length||ul.length||db.length){
   h+='<div class="container"><div class="latest-section"><hr class="rule-thick"><div class="latest-header"><span class="latest-title">'+(ft.length?lbl('featured','In This Issue'):'')+'</span><a class="latest-link" href="?view=archive">View full issue →</a></div><div class="latest-grid"><div class="latest-main">';
-  ft.forEach(function(id,i){var s=S[id];if(!s)return;h+='<div class="l-article"><span class="l-num">'+String(i+1).padStart(2,'0')+'</span><div><h3 class="l-hl"><a href="article.html?id='+id+'">'+s.title+'</a></h3><p class="l-desc">'+s.summary+'</p><p class="l-meta">By <span>'+s.author+'</span> · '+(s.region||'Analysis')+'</p></div></div>'});
+  ft.forEach(function(id,i){var s=S[id];if(!s)return;h+='<div class="l-article"><span class="l-num" aria-hidden="true">'+String(i+1).padStart(2,'0')+'</span><div><h3 class="l-hl"><a href="article.html?id='+id+'">'+s.title+'</a></h3><p class="l-desc">'+s.summary+'</p><p class="l-meta">By <span>'+s.author+'</span> · '+(s.region||'Analysis')+'</p></div></div>'});
   h+='</div><div class="latest-sidebar">';
   if(ul.length){h+='<div class="sb-block"><div class="sb-title">'+lbl('utahLens','The Utah Lens')+'</div>';ul.forEach(function(id){var s=S[id];if(s)h+='<div class="sb-item"><h4 class="sb-hl"><a href="article.html?id='+id+'">'+s.title+'</a></h4><p class="sb-desc">'+s.summary+'</p></div>'});h+='</div>'}
   if(db.length){h+='<div class="sb-block"><div class="sb-title">'+lbl('dataBrief','Data Brief')+'</div>';db.forEach(function(id){var s=S[id];if(s)h+='<div class="sb-item"><h4 class="sb-hl"><a href="article.html?id='+id+'">'+s.title+'</a></h4><p class="sb-desc">'+s.summary+'</p></div>'});h+='</div>'}
@@ -410,23 +424,26 @@ function renderHome(){
   document.getElementById('dynamicContent').innerHTML=h;
 }
 function renderFoot(){
-  var ss=FC,D=window.UTV_SITE_DEFAULTS||{};var h='<div class="sub-banner" id="subscribe-section"><div class="container"><p class="sub-overline">'+(ss.sub_overline||D.sub_overline||'')+'</p><h2 class="sub-heading">'+(ss.sub_heading||D.sub_heading||'')+'</h2><p class="sub-desc">'+(ss.sub_desc||D.sub_desc||'')+'</p><form class="sub-form" onsubmit="return handleSubscribe(event)"><input type="email" class="sub-input" id="subEmail" placeholder="your@email.com" required><button type="submit" class="sub-btn">Subscribe</button></form><p class="sub-success" id="subSuccess"></p></div></div>';
+  // Footer text is plain text; links may be web, mail or on this site.
+  var D=window.UTV_SITE_DEFAULTS||{},ss=Object.assign({},FC);['sub_overline','sub_heading','sub_desc','copyright'].forEach(function(k){if(ss[k])ss[k]=escH(ss[k])});
+  var url=function(u){u=String(u||'').trim();return escH(/^(https?:|mailto:|tel:)/i.test(u)||!/^[^\/?#]*:/.test(u)?u:'')};var h='<div class="sub-banner" id="subscribe-section"><div class="container"><p class="sub-overline">'+(ss.sub_overline||D.sub_overline||'')+'</p><h2 class="sub-heading">'+(ss.sub_heading||D.sub_heading||'')+'</h2><p class="sub-desc">'+(ss.sub_desc||D.sub_desc||'')+'</p><form class="sub-form" onsubmit="return handleSubscribe(event)"><input type="email" class="sub-input" id="subEmail" placeholder="your@email.com" aria-label="Your email address" autocomplete="email" required><button type="submit" class="sub-btn">Subscribe</button></form><p class="sub-success" id="subSuccess" role="status"></p></div></div>';
   h+='<div class="container"><div class="footer"><div class="footer-grid">';
   var cols=(ss.footer_cols&&ss.footer_cols.length)?ss.footer_cols:(D.footer_cols||[]);
-  cols.forEach(function(c){h+='<div class="footer-col"><div class="footer-col-title">'+c.title+'</div>';(c.links||[]).forEach(function(l){h+='<a href="'+(l.url||'')+'">'+l.text+'</a>'});h+='</div>'});
-  h+='</div><div class="footer-bottom"><div><span class="footer-copyright">'+(ss.copyright||D.copyright||'')+'</span><span class="footer-legal"><a href="/privacy.html">Privacy Policy</a><a href="/delete-account.html">Delete my account</a></span></div><div class="footer-logo-sm"><svg width="20" height="20" viewBox="0 0 100 100" fill="none"><path fill="#FFFFFF" d="M4 4.36 L4 85.34 L38.34 85.34 L38.34 95.59 L95.95 95.59 L95.95 38.39 L85.6 38.39 L85.6 4.36 Z"/><path fill="#B53816" fill-rule="evenodd" d="M62.58 51.41 L62.58 53.56 L65.09 53.56 L65.09 72.37 L67.71 72.37 L67.71 53.56 L70.22 53.56 L70.22 51.41 Z M53.66 51.41 L53.66 70.73 L55.3 72.37 L59.76 72.37 L61.4 70.73 L61.4 51.41 L58.79 51.41 L58.79 69.6 L58.23 70.17 L56.84 70.17 L56.28 69.6 L56.28 51.41 Z M27.37 27.58 L27.37 85.34 L38.34 85.34 L38.34 95.59 L95.95 95.59 L95.95 38.39 L85.6 38.39 L85.6 27.58 Z M38.34 38.39 L85.6 38.39 L85.6 85.34 L38.34 85.34 Z M4 85.34 L16.1 85.34 L16.1 16.35 L85.6 16.35 L85.6 4.36 L4 4.36 Z"/></svg><span class="footer-logo-text">The Utah View</span></div></div></div></div>';
+  cols.forEach(function(c){h+='<div class="footer-col"><div class="footer-col-title">'+escH(c.title)+'</div>';(c.links||[]).forEach(function(l){h+='<a href="'+url(l.url)+'">'+escH(l.text)+'</a>'});h+='</div>'});
+  h+='</div><div class="footer-bottom"><div><span class="footer-copyright">'+utvYear(ss.copyright||D.copyright)+'</span><span class="footer-legal"><a href="/privacy.html">Privacy Policy</a><a href="/delete-account.html">Delete my account</a></span></div><div class="footer-logo-sm"><svg width="20" height="20" viewBox="0 0 100 100" fill="none"><path fill="#FFFFFF" d="M4 4.36 L4 85.34 L38.34 85.34 L38.34 95.59 L95.95 95.59 L95.95 38.39 L85.6 38.39 L85.6 4.36 Z"/><path fill="#B53816" fill-rule="evenodd" d="M62.58 51.41 L62.58 53.56 L65.09 53.56 L65.09 72.37 L67.71 72.37 L67.71 53.56 L70.22 53.56 L70.22 51.41 Z M53.66 51.41 L53.66 70.73 L55.3 72.37 L59.76 72.37 L61.4 70.73 L61.4 51.41 L58.79 51.41 L58.79 69.6 L58.23 70.17 L56.84 70.17 L56.28 69.6 L56.28 51.41 Z M27.37 27.58 L27.37 85.34 L38.34 85.34 L38.34 95.59 L95.95 95.59 L95.95 38.39 L85.6 38.39 L85.6 27.58 Z M38.34 38.39 L85.6 38.39 L85.6 85.34 L38.34 85.34 Z M4 85.34 L16.1 85.34 L16.1 16.35 L85.6 16.35 L85.6 4.36 L4 4.36 Z"/></svg><span class="footer-logo-text">The Utah View</span></div></div></div></div>';
   document.getElementById('subscribeFooter').innerHTML=h;
-  var abl=document.getElementById('aboutLink');if(abl&&ss.about_url)abl.href=ss.about_url;if(abl&&ss.about_text)abl.textContent=ss.about_text;
+  var abl=document.getElementById('aboutLink');if(abl&&ss.about_url)abl.setAttribute('href',url(ss.about_url).replace(/&amp;/g,'&'));if(abl&&ss.about_text)abl.textContent=ss.about_text;
 }
 function escH(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
 function renderList(stories,title,empty){
-  document.querySelector('.ticker-bar').style.display='none';
+  document.querySelector('.ticker-bar').style.display='none';document.title=title+' | The Utah View';
   var h='<div class="container"><div class="cat-page"><a class="cat-back" href="index.html">← Home</a><h1 class="cat-title">'+escH(title)+'</h1><p class="cat-count">'+stories.length+' article'+(stories.length!==1?'s':'')+'</p>';
-  if(!stories.length)h+='<p style="color:var(--gray-400);font-size:15px">'+(empty||'No stories found.')+'</p>';
+  if(!stories.length)h+='<p style="color:var(--gray-500);font-size:15px">'+(empty||'No stories found.')+'</p>';
   stories.forEach(function(item){var id=item.id||item[0],s=item.id?item:item[1];var ds=s.date?new Date(s.date+'T00:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}):'';h+='<div class="cat-story"><div class="cat-region-tag">'+(s.region||'')+'</div><h2 class="cat-story-hl"><a href="article.html?id='+id+'">'+s.title+'</a></h2><p class="cat-story-sum">'+s.summary+'</p><p class="cat-story-meta">By <span>'+s.author+'</span>'+(ds?' · '+ds:'')+'</p></div>'});
   h+='</div></div>';document.getElementById('dynamicContent').innerHTML=h;
 }
 updateAuth();
+var FAILED=false;
 var up=new URLSearchParams(window.location.search),cat=up.get('cat'),vs=up.get('view')==='saved',va=up.get('view')==='archive';
 var PV=up.get('preview')==='1'&&!cat&&!vs&&!va;
 function pvBanner(ok){if(!document.querySelector('meta[name=robots]')){var m=document.createElement('meta');m.name='robots';m.content='noindex';document.head.appendChild(m)}
@@ -436,18 +453,20 @@ if(PV)window.addEventListener('storage',function(e){if(e.key==='utv_preview_layo
 function go(){
   // Sections, archive and saved views get list-shaped placeholders instead.
   if(cat||vs||va)document.getElementById('dynamicContent').innerHTML='<div class="container sk-wrap" aria-busy="true" aria-label="Loading stories" style="padding-top:32px"><div class="sk sk-line" style="width:25%;height:24px;margin-bottom:24px"></div><div class="sk sk-line" style="width:70%;height:20px"></div><div class="sk sk-line" style="width:100%;height:12px"></div><div class="sk sk-line" style="width:45%;height:10px;margin-bottom:26px"></div><div class="sk sk-line" style="width:70%;height:20px"></div><div class="sk sk-line" style="width:100%;height:12px"></div><div class="sk sk-line" style="width:45%;height:10px;margin-bottom:26px"></div><div class="sk sk-line" style="width:70%;height:20px"></div><div class="sk sk-line" style="width:100%;height:12px"></div><div class="sk sk-line" style="width:45%;height:10px;margin-bottom:26px"></div><div class="sk sk-line" style="width:70%;height:20px"></div><div class="sk sk-line" style="width:100%;height:12px"></div><div class="sk sk-line" style="width:45%;height:10px;margin-bottom:26px"></div><div class="sk sk-line" style="width:70%;height:20px"></div><div class="sk sk-line" style="width:100%;height:12px"></div><div class="sk sk-line" style="width:45%;height:10px;margin-bottom:26px"></div></div>';
-  var p1=fetch(API+'/api/stories').then(function(r){return r.json()}).then(function(d){(d.stories||[]).forEach(function(s){SC[s.id]=s})}).catch(function(){try{SC=JSON.parse(localStorage.getItem('utv_stories'))||{}}catch(e){}});
-  var p2=fetch(API+'/api/config/layout').then(function(r){return r.json()}).then(function(d){LC=d.value||{}}).catch(function(){try{LC=JSON.parse(localStorage.getItem('utv_layout'))||{}}catch(e){}});
-  var p3=fetch(API+'/api/config/site').then(function(r){return r.json()}).then(function(d){FC=d.value||{}}).catch(function(){try{FC=JSON.parse(localStorage.getItem('utv_site'))||{}}catch(e){}});
+  FAILED=false;
+  var p1=fetch(API+'/api/stories').then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){SC={};(d.stories||[]).forEach(function(s){s=utvStory(s);if(s)SC[s.id]=s})}).catch(function(){FAILED=true});
+  var p2=fetch(API+'/api/config/layout').then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){LC=d.value||{}}).catch(function(){if(!cat&&!vs&&!va)FAILED=true});
+  var p3=fetch(API+'/api/config/site').then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(d){FC=d.value||{}}).catch(function(){FC={}});
   Promise.all([p1,p2,p3]).then(function(){
     // ?preview=1: show the editor's unlaunched front-page draft from this browser
     if(PV){var pl=null;try{pl=JSON.parse(localStorage.getItem('utv_preview_layout'))}catch(e){}if(pl)LC=pl;pvBanner(!!pl)}
     renderFoot();
+    if(FAILED&&!(PV&&Object.keys(SC).length)){document.querySelector('.ticker-bar').style.display='none';utvFail(document.getElementById('dynamicContent'),'the stories',go);return}
     // links from other pages to /#subscribe-section arrive before the footer exists
     if(location.hash==='#subscribe-section')setTimeout(function(){var t=document.getElementById('subscribe-section');if(t)t.scrollIntoView()},50);
     if(va){var a=Object.entries(SC).sort(function(a,b){return(b[1].date||'').localeCompare(a[1].date||'')});renderList(a,'Archive','No published articles yet.')}
-    else if(vs){if(!go.synced&&window.utvSyncSaved){go.synced=1;utvSyncSaved(function(ch){if(ch)go()})}var si=[];try{si=JSON.parse(localStorage.getItem('utv_saved'))||[]}catch(e){}var sv=si.map(function(id){return SC[id]?[id,SC[id]]:null}).filter(Boolean);renderList(sv,'Saved Stories','No saved stories yet. Click <strong>Save</strong> on any article to bookmark it.')}
-    else if(cat){document.querySelectorAll('#mainNav a').forEach(function(a){if(a.textContent===cat)a.classList.add('active')});var m=Object.entries(SC).filter(function(e){var s=e[1];if(cat==='Analysis'||cat==='Opinion'||cat==='Data')return s.region===cat||s.region==='Global'||s.region==='The Utah Lens';return s.region===cat});renderList(m,cat,'No stories in this category yet.')}
+    else if(vs){if(!go.synced&&window.utvSyncSaved){go.synced=1;utvSyncSaved(function(ch){if(ch)go()})}var si=[];try{si=JSON.parse(localStorage.getItem('utv_saved'))||[]}catch(e){}var sv=si.map(function(id){return SC[id]?[id,SC[id]]:null}).filter(Boolean);renderList(sv,'Saved Stories',!getUser()?'<button class="g-btn" onclick="signIn()">Sign in</button> to see the stories you\u2019ve saved.':'No saved stories yet. Click <strong>Save</strong> on any article to bookmark it.')}
+    else if(cat){document.querySelectorAll('#mainNav a').forEach(function(a){if(a.textContent===cat){a.classList.add('active');a.setAttribute('aria-current','page');a.parentNode.scrollLeft=a.offsetLeft-a.parentNode.offsetLeft-20}});var m=Object.entries(SC).filter(function(e){var s=e[1];if(cat==='Analysis'||cat==='Opinion'||cat==='Data')return s.region===cat||s.region==='Global'||s.region==='The Utah Lens';return s.region===cat});renderList(m,cat,'No stories in this category yet.')}
     else{renderHome()}
   });
 }
@@ -455,6 +474,7 @@ go();
 </script>
 <script src="/search.js" defer></script>
 <script src="/theme.js" defer></script>
+<script src="/a11y.js" defer></script>
 <script src="/signin.js" defer></script>
 <script src="/saved-sync.js"></script>
 </body>

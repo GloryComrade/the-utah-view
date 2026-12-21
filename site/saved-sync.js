@@ -10,7 +10,13 @@
   function put(ids) {
     return fetch(API + '/api/me/saved', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token() }, body: JSON.stringify({ ids: ids }) }).catch(function () {});
   }
-  // Merge the account's list into this browser's (and back), then call done(changed).
+  // utv_saved_base is the list as both sides last agreed on it. Comparing with it
+  // tells "removed on another device" apart from "saved here, not sent yet".
+  function base() { try { return JSON.parse(localStorage.getItem('utv_saved_base')); } catch (e) { return null; } }
+  function agreed(ids) { localStorage.setItem('utv_saved_base', JSON.stringify(ids)); }
+  function same(a, b) { return a.length === b.length && a.every(function (x) { return b.indexOf(x) >= 0; }); }
+  function send(ids) { return put(ids).then(function (r) { if (r && r.ok) agreed(ids); }); }
+  // Bring this browser's list and the account's together, then call done(changed).
   window.utvSyncSaved = function (done) {
     done = done || function () {};
     if (!signedIn()) { done(false); return; }
@@ -18,17 +24,31 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (!d || !Array.isArray(d.ids)) { done(false); return; }
-        var mine = local(), union = mine.slice();
-        d.ids.forEach(function (id) { id = String(id); if (union.indexOf(id) < 0) union.push(id); });
-        var changed = union.length !== mine.length;
-        if (changed) localStorage.setItem('utv_saved', JSON.stringify(union));
-        if (union.length !== d.ids.length) put(union);
+        var theirs = d.ids.map(String), mine = local(), was = base() || [];
+        var out = mine.filter(function (id) { return theirs.indexOf(id) >= 0 || was.indexOf(id) < 0; });
+        theirs.forEach(function (id) { if (out.indexOf(id) < 0 && was.indexOf(id) < 0) out.push(id); });
+        var changed = !same(out, mine);
+        if (changed) localStorage.setItem('utv_saved', JSON.stringify(out));
+        if (same(out, theirs)) agreed(out); else send(out);
         done(changed);
       })
       .catch(function () { done(false); });
   };
   // Send this browser's list after a save or unsave.
-  window.utvPushSaved = function () { if (signedIn()) put(local()); };
+  window.utvPushSaved = function () { if (signedIn()) send(local()); };
+  // Signing out clears the list, so the next person here doesn't see it. Saves
+  // the account doesn't have yet are set aside for when the same person returns.
+  window.utvSavedSignOut = function (user) {
+    var mine = local(), was = base() || [];
+    if (user && user.email && !same(mine, was)) localStorage.setItem('utv_saved_aside', JSON.stringify({ email: user.email, saved: mine, base: was }));
+    localStorage.removeItem('utv_saved'); localStorage.removeItem('utv_saved_base');
+  };
+  window.utvSavedSignIn = function (email, done) {
+    var a = null; try { a = JSON.parse(localStorage.getItem('utv_saved_aside')); } catch (e) {}
+    if (a && a.email === email) { localStorage.setItem('utv_saved', JSON.stringify(a.saved)); agreed(a.base); }
+    localStorage.removeItem('utv_saved_aside');
+    window.utvSyncSaved(done);
+  };
 })();
-// Article pages: refresh the Save button if the account had this story saved.
-if (typeof window.loadArticle === 'function') window.utvSyncSaved(function (changed) { if (changed) window.loadArticle(); });
+// Article pages: refresh the Save button if the account's list changed it.
+if (typeof window.paintSave === 'function') window.utvSyncSaved(function (changed) { if (changed) window.paintSave(); });

@@ -4,7 +4,7 @@
 // headline matches rank first, then author, region, summary, then newest.
 (function () {
   var API = 'https://api.theutahview.com';
-  var stories = null, loading = null, results = [], active = -1, returnFocus = null;
+  var stories = null, loading = null, failed = false, results = [], active = -1, returnFocus = null;
 
   var FOLD = { 'ł': 'l', 'ø': 'o', 'đ': 'd', 'ı': 'i', 'æ': 'ae', 'œ': 'oe', 'ß': 'ss', '‘': "'", '’': "'", '“': '"', '”': '"', '–': '-', '—': '-' };
   function fold(t) {
@@ -62,16 +62,10 @@
   function load() {
     if (stories) return Promise.resolve(stories);
     if (loading) return loading;
+    failed = false;
     loading = fetch(API + '/api/stories').then(function (r) { return r.json(); })
       .then(function (d) { stories = d.stories || []; return stories; })
-      .catch(function () {
-        try {
-          var cache = JSON.parse(localStorage.getItem('utv_stories')) || {};
-          stories = Object.keys(cache).map(function (id) { var s = cache[id]; s.id = s.id || id; return s; })
-            .filter(function (s) { return !s.status || s.status === 'published'; });
-        } catch (e) { stories = []; }
-        return stories;
-      });
+      .catch(function () { loading = null; failed = true; return null; });
     return loading;
   }
 
@@ -82,20 +76,21 @@
     '.srch-overlay[hidden]{display:none}' +
     '.srch-panel{background:var(--white,#fff);width:100%;max-width:680px;max-height:80vh;display:flex;flex-direction:column;border-top:3px solid var(--red,#C4352A);box-shadow:0 12px 40px rgba(0,0,0,.25);animation:srch-rise .18s ease-out}' +
     '.srch-head{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--gray-200,#d4d4d4)}' +
-    '.srch-head svg{flex-shrink:0;color:var(--gray-400,#888)}' +
+    '.srch-head svg{flex-shrink:0;color:var(--gray-400,#6f6f6f)}' +
     '.srch-input{flex:1;border:none;outline:none;font-family:var(--serif,Georgia,serif);font-size:20px;color:var(--black,#121212);background:transparent;min-width:0;-webkit-appearance:none;appearance:none}' +
     '.srch-input::-webkit-search-cancel-button,.srch-input::-webkit-search-decoration{-webkit-appearance:none;display:none}' +
     '.srch-close{border:none;background:none;font-size:28px;line-height:1;color:var(--gray-500,#666);cursor:pointer;padding:0 4px}' +
     '.srch-close:hover{color:var(--red,#C4352A)}' +
     '.srch-body{overflow-y:auto;padding:4px 18px 10px}' +
     '.srch-hint{font-family:var(--sans,Helvetica,Arial,sans-serif);font-size:13px;color:var(--gray-500,#666);padding:16px 0}' +
+    '.srch-again{background:none;border:none;font:inherit;font-weight:700;color:var(--red,#C4352A);text-decoration:underline;cursor:pointer}' +
     '.srch-item{display:block;text-decoration:none;color:inherit;padding:12px 8px;margin:0 -8px;border-bottom:1px solid var(--gray-100,#eee)}' +
     '.srch-item:last-child{border-bottom:none}' +
     '.srch-item:hover,.srch-item.on{background:var(--gray-50,#f7f7f7)}' +
     '.srch-region{font-family:var(--sans,Helvetica,Arial,sans-serif);font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--red,#C4352A);margin-bottom:3px}' +
     '.srch-title{font-family:var(--serif,Georgia,serif);font-size:18px;font-weight:700;line-height:1.25;color:var(--black,#121212)}' +
     '.srch-title mark{background:var(--mark-bg,#F6DEDA);color:inherit;padding:0 1px}' +
-    '.srch-by{font-family:var(--sans,Helvetica,Arial,sans-serif);font-size:12px;color:var(--gray-400,#888);margin-top:4px}' +
+    '.srch-by{font-family:var(--sans,Helvetica,Arial,sans-serif);font-size:12px;color:var(--gray-400,#6f6f6f);margin-top:4px}' +
     '@keyframes srch-fade{from{opacity:0}to{opacity:1}}' +
     '@keyframes srch-rise{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}' +
     '@media (max-width:600px){.srch-overlay{padding:0}.srch-panel{max-width:none;max-height:100vh;height:100%;border-top:none}.srch-link{padding:2px 6px}.srch-word{display:none}}' +
@@ -110,6 +105,7 @@
     var q = el('srchInput').value, body = el('srchBody'), ts = terms(q);
     active = -1;
     if (!ts.length) { results = []; body.innerHTML = '<div class="srch-hint">Search by headline, author or region.</div>'; return; }
+    if (!stories && failed) { body.innerHTML = '<div class="srch-hint">We couldn’t load the stories to search. <button type="button" class="srch-again">Try again</button></div>'; body.querySelector('button').addEventListener('click', function () { load().then(render); render(); el('srchInput').focus(); }); return; }
     if (!stories) { body.innerHTML = '<div class="srch-hint">Loading stories…</div>'; return; }
     results = search(q);
     if (!results.length) { body.innerHTML = '<div class="srch-hint">No stories match “' + esc(q.trim()) + '”.</div>'; return; }

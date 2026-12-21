@@ -36,6 +36,24 @@
     return out.innerHTML;
   };
   window.utvEsc = function (t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
+  // A story with its text fields ready to put in a page, or null if its id
+  // isn't a normal address. (Its body goes through utvSafeHtml instead.)
+  window.utvStory = function (s, id) {
+    if (!s || !/^[A-Za-z0-9_-]+$/.test(id || s.id || '')) return null;
+    var o = Object.assign({}, s, { id: id || s.id });
+    ['title', 'summary', 'author', 'region', 'read_time', 'readTime', 'date'].forEach(function (k) { if (o[k] != null) o[k] = window.utvEsc(o[k]); });
+    return o;
+  };
+  // "© 2026 …" follows the calendar, so the footer needs no edit each January.
+  window.utvYear = function (t) { return String(t || '').replace(/©\s*20\d\d(?!\s*[-–\d])/, '© ' + new Date().getFullYear()); };
+  // "Couldn't load" panel with a Try again button, for when the server can't be
+  // reached. Not the same as something being missing.
+  window.utvFail = function (el, what, again) {
+    el.innerHTML = '<div class="container"><div class="load-fail" role="alert"><h1>We couldn\u2019t load ' + what + '</h1><p>' +
+      (navigator.onLine === false ? 'You seem to be offline. Check your connection and try again.' : 'Something went wrong on our side or with the connection. Please try again in a moment.') +
+      '</p><button type="button">Try again</button></div></div>';
+    el.querySelector('button').addEventListener('click', again);
+  };
   // Google's sign-in token is UTF-8; atob() alone garbles names like José.
   window.utvJwt = function (t) {
     var b = atob(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'));

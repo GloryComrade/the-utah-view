@@ -418,7 +418,15 @@ function api(m,p,b){if(tokenFresh())return rawApi(m,p,b);
   return session().then(function(ok){return ok?rawApi(m,p,b):new Response('{"error":"Signed out"}',{status:401})})}
 // Why a change was refused, in words.
 function whyNot(st,forbidden){return st===401?'⚠️ You’re signed out, so nothing was saved. Try again to sign in.':st===403?'⚠️ '+(forbidden||'Your account isn’t allowed to do that.'):'⚠️ The server had a problem, so nothing was saved. Try again in a moment.'}
-function uploadFile(f){return session().then(function(ok){if(!ok)return {error:'you’re signed out'};var fd=new FormData();fd.append('file',f);
+// Photos straight from a phone or camera are several MB. Readers never see more
+// than about 1200 pixels across, so shrink big ones to 2000 before uploading.
+// GIFs and see-through PNGs are sent as they are.
+function shrinkPhoto(f){if(!/^image\/(jpeg|png|webp)$/.test(f.type)||!window.createImageBitmap)return Promise.resolve(f);
+  return createImageBitmap(f,{imageOrientation:'from-image'}).then(function(im){var k=Math.min(1,2000/Math.max(im.width,im.height));if(k===1&&f.size<700*1024)return f;
+    var c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);var x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(im,0,0,c.width,c.height);
+    if(f.type!=='image/jpeg'){var t=document.createElement('canvas');t.width=t.height=64;var tx=t.getContext('2d');tx.drawImage(im,0,0,64,64);var d=tx.getImageData(0,0,64,64).data;for(var i=3;i<d.length;i+=4)if(d[i]<250)return f}
+    return new Promise(function(res){c.toBlob(function(b){res(b&&b.size<f.size?new File([b],f.name.replace(/\.\w+$/,'')+'.jpg',{type:'image/jpeg'}):f)},'image/jpeg',.85)})}).catch(function(){return f})}
+function uploadFile(f0){return Promise.all([session(),shrinkPhoto(f0)]).then(function(v){var ok=v[0],f=v[1];if(!ok)return {error:'you’re signed out'};if(f.size>5*1024*1024)return {error:'the file is over 5 MB. Choose a smaller one.'};var fd=new FormData();fd.append('file',f);
   return fetch(API+'/api/upload',{method:'POST',headers:{'Authorization':'Bearer '+token()},body:fd}).then(function(r){return r.json()})})}
 var IMG_TYPES='image/jpeg,image/png,image/gif,image/webp';
 // While a save is on its way the screen can't be changed or saved twice.
@@ -864,7 +872,7 @@ function imagePanel(cur,done){
   function show(u){$('iUrl').value=u;var p=$('ipv');p.src=u;p.style.display=u?'':'none';document.querySelectorAll('#iLib button').forEach(function(b){b.classList.toggle('on',b.dataset.u===u)})}
   $('iAddr').addEventListener('input',function(){var u=this.value.trim();if(/^https?:\/\//i.test(u))show(u)});
   $('iUp').onclick=function(){var inp=document.createElement('input');inp.type='file';inp.accept=IMG_TYPES;
-    inp.onchange=function(){var f=inp.files&&inp.files[0];if(!f)return;if(f.size>5*1024*1024){$('iErr').textContent='That file is over 5 MB. Choose a smaller one.';return;}$('iMsg').textContent='Uploading…';
+    inp.onchange=function(){var f=inp.files&&inp.files[0];if(!f)return;$('iMsg').textContent='Uploading…';
       uploadFile(f).then(function(d){if(!$('iMsg'))return;if(d.url){$('iMsg').textContent='Uploaded.';$('iAddr').value='';show(d.url)}else{$('iMsg').textContent='';$('iErr').textContent='Upload failed: '+(d.error||'try again')}}).catch(function(){if($('iErr'))$('iErr').textContent='Upload failed. Check the connection and try again.'})};
     inp.click()};
   var fill=function(){var el=$('iLib');if(!el)return;if(!IMGS.length){el.innerHTML='<p class="su">No uploads yet.</p>';return;}
@@ -1175,7 +1183,7 @@ function renderSections(){var el=$('secMgr');if(!el)return;el.innerHTML=secOrder
 function secMove(id,d){secCapture();var i=secOrder.indexOf(id),j=i+d;if(j<0||j>=secOrder.length)return;var t=secOrder[i];secOrder[i]=secOrder[j];secOrder[j]=t;renderSections();markDirty();homeChanged()}
 function collect(prefix,n){var a=[];for(var i=0;i<n;i++){var el=$(prefix+i);if(el&&el.value)a.push(el.value)}return a}
 function uploadImage(inputId){var inp=document.createElement('input');inp.type='file';inp.accept=IMG_TYPES;
-  inp.onchange=function(){var f=inp.files&&inp.files[0];if(!f)return;if(f.size>5*1024*1024){toast('Image too large (5MB max)');return;}toast('Uploading…');
+  inp.onchange=function(){var f=inp.files&&inp.files[0];if(!f)return;toast('Uploading…');
     uploadFile(f).then(function(d){if(d.url){var el=$(inputId);if(el)el.value=d.url;markDirty();homeChanged();toast('✅ Uploaded')}else toast('⚠️ '+(d.error||'Upload failed'))}).catch(function(){toast('⚠️ Upload failed')});};
   inp.click();
 }
